@@ -184,6 +184,87 @@ async function metaLiveDashboard(month, range = "month") {
   };
 }
 
+
+
+function isoSalesDate(value) {
+  const raw = String(value ?? "").trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
+  const match = raw.match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
+  if (!match) return "";
+  const [, day, month, year] = match;
+  const fullYear = year.length === 2 ? `20${year}` : year;
+  return `${fullYear}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
+}
+
+function integratedDaily(dailyData, sales, appointments, month) {
+  const details = new Map(dailyData.details.map((row) => [`${row.date}|${row.key}`, {
+    ...row, appointments: 0, attendances: 0, sales: 0, revenue: 0
+  }]));
+  const ensure = (date, identity) => {
+    const mapKey = `${date}|${identity.key}`;
+    if (!details.has(mapKey)) details.set(mapKey, {
+      date, ...identity, campaignNames: [], accounts: [], active: false,
+      spend: 0, leads: 0, linkClicks: 0, impressions: 0, reach: 0,
+      appointments: 0, attendances: 0, sales: 0, revenue: 0
+    });
+    return details.get(mapKey);
+  };
+  sales.forEach((sale) => {
+    const date = isoSalesDate(sale.date);
+    if (!date) return;
+    const row = ensure(date, sale);
+    row.sales += 1;
+    row.revenue += sale.value;
+  });
+  const scheduled = new Set();
+  const attended = new Set();
+  appointments.forEach((appointment) => {
+    const date = `${month}-${String(appointment.day || "").split("/")[0].padStart(2, "0")}`;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+    const row = ensure(date, appointment);
+    const dedupe = `${date}|${appointment.key}|${appointment.leadKey}`;
+    if (appointment.appointment && !scheduled.has(dedupe)) { row.appointments += 1; scheduled.add(dedupe); }
+    if (appointment.attendance && !attended.has(dedupe)) { row.attendances += 1; attended.add(dedupe); }
+  });
+  const enrich = (row) => ({
+    ...row,
+    cpl: row.leads ? row.spend / row.leads : null,
+    cpc: row.linkClicks ? row.spend / row.linkClicks : null,
+    ctr: row.impressions ? (row.linkClicks / row.impressions) * 100 : null,
+    cpm: row.impressions ? (row.spend / row.impressions) * 1000 : null,
+    leadRate: row.linkClicks ? (row.leads / row.linkClicks) * 100 : null,
+    roas: row.spend ? row.revenue / row.spend : null
+  });
+  const detailRows = [...details.values()].map(enrich).sort((a, b) => a.date.localeCompare(b.date) || b.spend - a.spend);
+  const daily = new Map();
+  detailRows.forEach((row) => {
+    const item = daily.get(row.date) || { date: row.date, spend: 0, leads: 0, linkClicks: 0, impressions: 0, reach: 0 };
+    ["spend", "leads", "linkClicks", "impressions", "reach"].forEach((metric) => { item[metric] += row[metric] || 0; });
+    daily.set(row.date, item);
+  });
+  return {
+    daily: [...daily.values()].sort((a, b) => a.date.localeCompare(b.date)).map(enrich),
+    details: detailRows
+  };
+}
+
+async function integratedDashboard(month) {
+  const [meta, sales, appointments, dailyData] = await Promise.all([
+    metaCampaigns(month), salesRows(month), appointmentRows(month), metaDaily(month)
+  ]);
+  const rows = mergeData(meta, sales, appointments);
+  const daily = integratedDaily(dailyData, sales, appointments, month);
+  return {
+    month, mode: "integrated", generatedAt: new Date().toISOString(), totals: totals(rows), rows,
+    daily: daily.daily, dailyDetails: daily.details,
+    sources: {
+      metaAccounts: (process.env.META_AD_ACCOUNT_IDS || "").split(",").filter(Boolean),
+      salesSheet: process.env.SALES_SHEET_ID,
+      appointmentSheet: appointmentSheetId(month)
+    }
+  };
+}
+
 async function metaDaily(month, range = "month") {
   const accountIds = (process.env.META_AD_ACCOUNT_IDS || DEFAULT_ACCOUNTS.join(","))
     .split(",").map((id) => id.trim()).filter(Boolean);
@@ -260,7 +341,7 @@ async function appointmentRows(month) {
   const batches = await Promise.all(tabs.map((tab) => values(sheetId, `'${tab}'!A5:R1000`)));
   const rules = statusRules();
   return batches.flatMap((rows, index) => rows.slice(1).filter((row) => row[2] && row[6]).map((row) => {
-    const status = row[9] || "";
+    const status = row[8] || "";
     const identity = campaignIdentity(row[6]);
     const leadKey = normal(row[3] || row[2]) || `${identity.key}|${normal(row[2])}`;
     return {
@@ -371,12 +452,11 @@ export default async function handler(request, response) {
   try {
     const snapshot = snapshotDashboard(month);
     if (snapshot) return response.status(200).json(snapshot);
-    if (process.env.DASHBOARD_MODE === "meta-live") return response.status(200).json(await metaLiveDashboard(month, range));
     if (process.env.DASHBOARD_MODE === "demo") return response.status(200).json(demoDashboard(month));
-    const [meta, sales, appointments] = await Promise.all([metaCampaigns(month), salesRows(month), appointmentRows(month)]);
-    const rows = mergeData(meta, sales, appointments);
-    return response.status(200).json({ month, generatedAt: new Date().toISOString(), totals: totals(rows), rows,
-      sources: { metaAccounts: (process.env.META_AD_ACCOUNT_IDS || "").split(",").filter(Boolean), salesSheet: process.env.SALES_SHEET_ID, appointmentSheet: appointmentSheetId(month) } });
+    const sheetsConfigured = Boolean(process.env.GOOGLE_SERVICE_ACCOUNT_JSON && process.env.SALES_SHEET_ID && appointmentSheetId(month));
+    if (sheetsConfigured) return response.status(200).json(await integratedDashboard(month));
+    if (process.env.DASHBOARD_MODE === "meta-live") return response.status(200).json(await metaLiveDashboard(month, range));
+    return response.status(200).json(await integratedDashboard(month));
   } catch (error) {
     return response.status(500).json({ error: error.message, setup: true });
   }
