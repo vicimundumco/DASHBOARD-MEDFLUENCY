@@ -32,6 +32,24 @@ const reportBounds = (month) => {
   return month === today.slice(0, 7) && today < bounds.until ? { ...bounds, until: today } : bounds;
 };
 
+const rangeBounds = (month, range = "month") => {
+  const bounds = reportBounds(month);
+  const days = Number(range);
+  if (![1, 3, 7, 14].includes(days)) return bounds;
+  const first = new Date(bounds.since + "T12:00:00Z");
+  const last = new Date(bounds.until + "T12:00:00Z");
+  const since = new Date(Math.max(first.getTime(), last.getTime() - (days - 1) * 86400000));
+  return { since: since.toISOString().slice(0, 10), until: bounds.until };
+};
+
+const rangeScope = (month, range = "month") => {
+  const { since, until } = rangeBounds(month, range);
+  const format = (date) => new Date(date + "T12:00:00Z").toLocaleDateString("pt-BR", { timeZone: "UTC" });
+  const days = Number(range);
+  if (![1, 3, 7, 14].includes(days)) return format(since) + " a " + format(until);
+  return days === 1 ? "Hoje · " + format(until) : "Últimos " + days + " dias · " + format(since) + " a " + format(until);
+};
+
 const isInMonth = (dateValue, month) => {
   const value = String(dateValue ?? "");
   const [year, monthNumber] = month.split("-");
@@ -118,11 +136,11 @@ async function metaFetch(path, params) {
   return data;
 }
 
-async function metaCampaigns(month) {
+async function metaCampaigns(month, range = "month") {
   const accountIds = (process.env.META_AD_ACCOUNT_IDS || DEFAULT_ACCOUNTS.join(","))
     .split(",").map((id) => id.trim()).filter(Boolean);
   if (!accountIds.length) throw new Error("META_AD_ACCOUNT_IDS não configurada na Vercel.");
-  const { since, until } = monthBounds(month);
+  const { since, until } = rangeBounds(month, range);
   const groups = await Promise.all(accountIds.map(async (accountId) => {
     const [campaignsResult, insightsResult] = await Promise.all([
       metaFetch(`act_${accountId}/campaigns`, { fields: "id,name,effective_status,status,created_time,start_time,stop_time", limit: "500" }),
@@ -148,8 +166,8 @@ async function metaCampaigns(month) {
   return groups.flat().filter((campaign) => campaign.active || campaign.spend > 0);
 }
 
-async function metaLiveDashboard(month) {
-  const [meta, dailyData] = await Promise.all([metaCampaigns(month), metaDaily(month)]);
+async function metaLiveDashboard(month, range = "month") {
+  const [meta, dailyData] = await Promise.all([metaCampaigns(month, range), metaDaily(month, range)]);
   const rows = mergeData(meta, [], []).map((row) => ({
     ...row, appointments: null, attendances: null, sales: null, revenue: null,
     cpa: null, leadToAttendanceRate: null, roas: null
@@ -160,16 +178,16 @@ async function metaLiveDashboard(month) {
   summary.sales = null;
   summary.revenue = null;
   return {
-    month, mode: "meta-live", generatedAt: new Date().toISOString(), totals: summary, rows,
+    month, scope: rangeScope(month, range), range, mode: "meta-live", generatedAt: new Date().toISOString(), totals: summary, rows,
     daily: dailyData.daily, dailyDetails: dailyData.details,
     sources: { metaAccounts: (process.env.META_AD_ACCOUNT_IDS || "").split(",").filter(Boolean), salesSheet: null, appointmentSheet: null }
   };
 }
 
-async function metaDaily(month) {
+async function metaDaily(month, range = "month") {
   const accountIds = (process.env.META_AD_ACCOUNT_IDS || DEFAULT_ACCOUNTS.join(","))
     .split(",").map((id) => id.trim()).filter(Boolean);
-  const { since, until } = reportBounds(month);
+  const { since, until } = rangeBounds(month, range);
   const responses = await Promise.all(accountIds.map(async (accountId) => ({
     accountId,
     result: await metaFetch(`act_${accountId}/insights`, {
@@ -349,10 +367,11 @@ function demoDashboard(month) {
 export default async function handler(request, response) {
   if (request.method !== "GET") return response.status(405).json({ error: "Método não permitido." });
   const month = String(request.query.month || new Date().toISOString().slice(0, 7));
+  const range = ["1", "3", "7", "14"].includes(String(request.query.range)) ? String(request.query.range) : "month";
   try {
     const snapshot = snapshotDashboard(month);
     if (snapshot) return response.status(200).json(snapshot);
-    if (process.env.DASHBOARD_MODE === "meta-live") return response.status(200).json(await metaLiveDashboard(month));
+    if (process.env.DASHBOARD_MODE === "meta-live") return response.status(200).json(await metaLiveDashboard(month, range));
     if (process.env.DASHBOARD_MODE === "demo") return response.status(200).json(demoDashboard(month));
     const [meta, sales, appointments] = await Promise.all([metaCampaigns(month), salesRows(month), appointmentRows(month)]);
     const rows = mergeData(meta, sales, appointments);
