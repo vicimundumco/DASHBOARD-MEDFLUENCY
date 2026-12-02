@@ -27,21 +27,10 @@
             <h2 id="timeline-title">Linha do tempo do funil</h2>
             <p id="selected-period" class="muted" aria-live="polite"></p>
           </div>
-          <div class="timeline-actions">
-            <label class="range-control">Dados
-              <select id="data-range" aria-label="Período de dados">
-                <option value="month">Mês inteiro</option>
-                <option value="1">Hoje</option>
-                <option value="3">Últimos 3 dias</option>
-                <option value="7">Últimos 7 dias</option>
-                <option value="14">Últimos 14 dias</option>
-              </select>
-            </label>
-            <div class="timeline-years" aria-label="Navegação por ano">
-              <button id="previous-year" type="button">Ano anterior</button>
-              <span id="timeline-year" aria-live="polite"></span>
-              <button id="next-year" type="button">Próximo ano</button>
-            </div>
+          <div class="timeline-years" aria-label="Navegação por ano">
+            <button id="previous-year" type="button">Ano anterior</button>
+            <span id="timeline-year" aria-live="polite"></span>
+            <button id="next-year" type="button">Próximo ano</button>
           </div>
         </div>
         <div id="timeline-months" class="timeline-months" role="group" aria-label="Meses do ano"></div>
@@ -89,7 +78,16 @@
             <p id="daily-detail-period" class="muted">Selecione um dia no gráfico acima.</p>
           </div>
           <div class="controls">
-            <label>Dia <input id="daily-date" type="date" /></label>
+            <label>Dia
+              <select id="daily-range">
+                <option value="date">Data específica</option>
+                <option value="1">Hoje</option>
+                <option value="3">Últimos 3 dias</option>
+                <option value="7">Últimos 7 dias</option>
+                <option value="14">Últimos 14 dias</option>
+              </select>
+            </label>
+            <label id="daily-date-control">Data <input id="daily-date" type="date" /></label>
             <label>Família
               <select id="daily-family">
                 <option value="">Todas</option>
@@ -100,7 +98,7 @@
             <label>Buscar <input id="daily-search" type="search" placeholder="Campanha ou localidade" /></label>
           </div>
         </div>
-        <p class="daily-detail-note">Métricas de Meta Ads por localidade que teve entrega no dia. Agendamento, atendimento e vendas entram após a conexão das planilhas.</p>
+        <p class="daily-detail-note"><span id="daily-detail-note-text">Métricas de Meta Ads por localidade que teve entrega no dia.</span> Agendamento, atendimento e vendas entram após a conexão das planilhas.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Campanha / localidade</th><th>Status no dia</th><th>Investimento</th><th>Leads</th><th>CPL</th><th>Cliques link</th><th>CPC link</th><th>CTR link</th><th>CPM</th><th>Lead/clique</th><th>Agend.</th><th>Atend.</th><th>Vendas</th><th>Faturamento</th><th>ROAS</th></tr></thead>
