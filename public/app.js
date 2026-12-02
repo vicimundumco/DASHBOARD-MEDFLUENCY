@@ -115,7 +115,7 @@ function totalsForRows(rows) {
     cpm: totals.impressions ? (totals.spend / totals.impressions) * 1000 : null,
     leadRate: ratioPercent(totals.leads, totals.linkClicks),
     leadToAttendanceRate: ratioPercent(totals.attendances, totals.leads),
-    roas: totals.spend ? totals.revenue / totals.spend : null
+    roas: totals.spend && totals.revenue != null ? totals.revenue / totals.spend : null
   };
 }
 
@@ -128,12 +128,12 @@ function monthlyTotalRow(rows) {
   return `<tr class="total-row"><td>${totalIdentity(rows, "do período")}</td><td>—</td><td>${amount(totals.spend)}</td><td>${count(totals.leads)}</td><td>${percent(totals.leads == null ? null : 100)}</td><td>${amount(totals.cpl)}</td><td>${count(totals.linkClicks)}</td><td>${amount(totals.cpc)}</td><td>${percent(totals.ctr)}</td><td>${amount(totals.cpm)}</td><td>${percent(totals.leadRate)}</td><td>${count(totals.appointments)}</td><td>${count(totals.attendances)}</td><td>${percent(totals.leadToAttendanceRate)}</td><td>${count(totals.sales)}</td><td>${amount(totals.revenue)}</td><td>${totals.roas == null ? "—" : `${totals.roas.toFixed(2)}x`}</td></tr>`;
 }
 
-function dailyTotalRow(rows) {
+function dailyTotalRow(rows, scope = "do dia") {
   const totals = totalsForRows(rows);
-  return `<tr class="total-row"><td>${totalIdentity(rows, "do dia")}</td><td>—</td><td>${amount(totals.spend)}</td><td>${count(totals.leads)}</td><td>${amount(totals.cpl)}</td><td>${count(totals.linkClicks)}</td><td>${amount(totals.cpc)}</td><td>${percent(totals.ctr)}</td><td>${amount(totals.cpm)}</td><td>${percent(totals.leadRate)}</td><td>${count(totals.appointments)}</td><td>${count(totals.attendances)}</td><td>${count(totals.sales)}</td><td>${amount(totals.revenue)}</td><td>${totals.roas == null ? "—" : `${totals.roas.toFixed(2)}x`}</td></tr>`;
+  return `<tr class="total-row"><td>${totalIdentity(rows, scope)}</td><td>—</td><td>${amount(totals.spend)}</td><td>${count(totals.leads)}</td><td>${amount(totals.cpl)}</td><td>${count(totals.linkClicks)}</td><td>${amount(totals.cpc)}</td><td>${percent(totals.ctr)}</td><td>${amount(totals.cpm)}</td><td>${percent(totals.leadRate)}</td><td>${count(totals.appointments)}</td><td>${count(totals.attendances)}</td><td>${count(totals.sales)}</td><td>${amount(totals.revenue)}</td><td>${totals.roas == null ? "—" : `${totals.roas.toFixed(2)}x`}</td></tr>`;
 }
 function renderCards(totals) {
-  const roas = totals.spend ? totals.revenue / totals.spend : null;
+  const roas = totals.spend && totals.revenue != null ? totals.revenue / totals.spend : null;
   const leadToAttendance = ratioPercent(totals.attendances, totals.leads);
   const cardData = [["Investimento", amount(totals.spend), "Meta Ads"], ["Leads Meta", count(totals.leads), totals.leads ? `CPL ${amount(totals.spend / totals.leads)}` : totals.leads === null ? "Dados indisponíveis" : "Sem leads"], ["Agendamentos", count(totals.appointments), "Leads únicos"], ["Atendimentos", count(totals.attendances), `Atendimentos/Leads ${percent(leadToAttendance)}`], ["Vendas", count(totals.sales), "Base comercial"], ["Faturamento", amount(totals.revenue), roas === null ? "ROAS —" : `ROAS ${roas.toFixed(2)}x`]];
   cards.innerHTML = cardData.map(([label, value, detail]) => `<article class="card"><p>${label}</p><strong>${value}</strong><small>${detail}</small></article>`).join("");
@@ -172,6 +172,7 @@ function selectedDailyWindow() {
       start = first.toISOString().slice(0, 10);
     }
   }
+  if (selectedDailyRange !== "custom" && days[0] && start < days[0]) start = days[0];
   dailyStart.value = start;
   dailyEnd.value = end;
   return {
@@ -196,7 +197,7 @@ function aggregateDailyDetails(entries) {
   return [...groups.values()].map((row) => ({
     ...row, cpl: row.leads ? row.spend / row.leads : null, cpc: row.linkClicks ? row.spend / row.linkClicks : null,
     ctr: ratioPercent(row.linkClicks, row.impressions), cpm: row.impressions ? (row.spend / row.impressions) * 1000 : null,
-    leadRate: ratioPercent(row.leads, row.linkClicks), roas: row.spend ? row.revenue / row.spend : null
+    leadRate: ratioPercent(row.leads, row.linkClicks), roas: row.spend && row.revenue != null ? row.revenue / row.spend : null
   }));
 }
 
@@ -206,7 +207,8 @@ function dailyRangeLabel(window) {
   if (selectedDailyRange === "custom") return dates;
   if (window.range === 1) return "Hoje · " + dates;
   if (window.range === 2) return "Ontem · " + dates;
-  return "Últimos " + window.range + " dias · " + dates;
+  const actualDays = Math.round((new Date(window.end + "T12:00:00Z") - new Date(window.start + "T12:00:00Z")) / 86400000) + 1;
+  return (actualDays < window.range ? "Até " : "Últimos ") + window.range + " dias · " + dates;
 }
 
 function renderDailyDetail() {
@@ -223,7 +225,7 @@ function renderDailyDetail() {
   dailyDetailPeriod.textContent = window.start && window.end
     ? dailyRangeLabel(window) + " · " + rows.length + " localidade" + (rows.length === 1 ? "" : "s") + " com entrega"
     : "Sem dados para este período.";
-  dailyDetailRows.innerHTML = rows.length ? `${rows.map((row) => `<tr><td><div class="campaign"><strong>${escape(row.family)} · ${escape(row.location)}</strong><span>${escape(row.campaignNames.join(" · "))}</span></div></td><td><span class="badge active">${isDay ? "Rodou no dia" : "Rodou no período"}</span></td><td>${amount(row.spend)}</td><td>${count(row.leads)}</td><td>${amount(row.cpl)}</td><td>${count(row.linkClicks)}</td><td>${amount(row.cpc)}</td><td>${percent(row.ctr)}</td><td>${amount(row.cpm)}</td><td>${percent(row.leadRate)}</td><td>${count(row.appointments)}</td><td>${count(row.attendances)}</td><td>${count(row.sales)}</td><td>${amount(row.revenue)}</td><td>${row.roas == null ? "—" : `${row.roas.toFixed(2)}x`}</td></tr>`).join("")}${dailyTotalRow(rows)}` : '<tr><td colspan="15">Nenhuma localidade com entrega para este filtro.</td></tr>';
+  dailyDetailRows.innerHTML = rows.length ? `${rows.map((row) => `<tr><td><div class="campaign"><strong>${escape(row.family)} · ${escape(row.location)}</strong><span>${escape(row.campaignNames.join(" · "))}</span></div></td><td><span class="badge active">${isDay ? "Rodou no dia" : "Rodou no período"}</span></td><td>${amount(row.spend)}</td><td>${count(row.leads)}</td><td>${amount(row.cpl)}</td><td>${count(row.linkClicks)}</td><td>${amount(row.cpc)}</td><td>${percent(row.ctr)}</td><td>${amount(row.cpm)}</td><td>${percent(row.leadRate)}</td><td>${count(row.appointments)}</td><td>${count(row.attendances)}</td><td>${count(row.sales)}</td><td>${amount(row.revenue)}</td><td>${row.roas == null ? "—" : `${row.roas.toFixed(2)}x`}</td></tr>`).join("")}${dailyTotalRow(rows, isDay ? "do dia" : "do período")}` : '<tr><td colspan="15">Nenhuma localidade com entrega para este filtro.</td></tr>';
 }
 
 function normalSearch(value = "") {
