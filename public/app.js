@@ -7,10 +7,12 @@ const timelineYear = document.querySelector("#timeline-year");
 const selectedPeriod = document.querySelector("#selected-period");
 const previousYear = document.querySelector("#previous-year");
 const nextYear = document.querySelector("#next-year");
+const dataRange = document.querySelector("#data-range");
 const monthLabel = new Intl.DateTimeFormat("pt-BR", { month: "long" });
 const today = new Date();
 let year = today.getFullYear();
 let selectedMonth = monthKey(year, today.getMonth());
+let selectedRange = "month";
 let currentRequest;
 const search = document.querySelector("#search");
 const refresh = document.querySelector("#refresh");
@@ -167,9 +169,10 @@ function renderDaily() {
   dailyDate.min = days[0]?.date || "";
   dailyDate.max = days.at(-1)?.date || "";
   dailyDate.value = selectedDailyDate;
+  const scope = dashboard?.scope || selectedPeriod.textContent;
   dailyPeriod.textContent = days.length
-    ? `${selectedPeriod.textContent} · Selecione uma barra para abrir as localidades do dia`
-    : `${selectedPeriod.textContent} · Dados diários indisponíveis para este mês`;
+    ? scope + " · Selecione uma barra para abrir as localidades do dia"
+    : scope + " · Dados diários indisponíveis para este período";
   dailyRows.innerHTML = days.length ? days.map((row) => {
     const date = new Date(`${row.date}T12:00:00`).toLocaleDateString("pt-BR");
     return `<tr><td>${date}</td><td>${amount(row.spend)}</td><td>${count(row.leads)}</td><td>${amount(row.cpl)}</td><td>${count(row.linkClicks)}</td><td>${amount(row.cpc)}</td><td>${percent(row.ctr)}</td><td>${amount(row.cpm)}</td><td>${percent(row.leadRate)}</td></tr>`;
@@ -242,7 +245,7 @@ function renderShare(message) {
     start = stop;
     return slice;
   });
-  sharePeriod.textContent = selectedPeriod.textContent;
+  sharePeriod.textContent = dashboard.scope || selectedPeriod.textContent;
   shareChart.style.background = `conic-gradient(${slices.join(", ")})`;
   shareTotal.textContent = count(total);
   shareChart.hidden = false;
@@ -316,6 +319,7 @@ async function load({ initializeTrend = false } = {}) {
   const request = new AbortController();
   currentRequest = request;
   const month = selectedMonth;
+  const range = selectedRange;
   notice.className = "notice loading";
   notice.textContent = "Atualizando Meta Ads e planilhas...";
   renderShare("Carregando participação…");
@@ -324,7 +328,7 @@ async function load({ initializeTrend = false } = {}) {
   refresh.disabled = true;
   exportCsv.disabled = true;
   try {
-    const monthlyResponse = fetch(`/api/dashboard?month=${month}`, { signal: request.signal });
+    const monthlyResponse = fetch(`/api/dashboard?month=${month}&range=${encodeURIComponent(range)}`, { signal: request.signal });
     if (initializeTrend) {
       updateTrend(month, monthlyResponse.then(async (response) => response.ok ? response.clone().json() : null));
     }
@@ -340,6 +344,7 @@ async function load({ initializeTrend = false } = {}) {
         leadShare: ratioPercent(row.leads, data.totals.leads)
       }))
     };
+    summaryPeriod.textContent = dashboard.scope || selectedPeriod.textContent;
     renderCards(dashboard.totals);
     renderDaily();
     renderCampaignSummary(dashboard);
@@ -353,7 +358,7 @@ async function load({ initializeTrend = false } = {}) {
       : dashboard.mode === "snapshot"
         ? `Snapshot fechado: ${dashboard.scope}. Meta, vendas, agendamentos e atendimentos consolidados.`
       : dashboard.mode === "meta-live"
-        ? "Meta Ads ao vivo. Vendas, faturamento, agendamentos e atendimentos serão ativados na próxima conexão."
+        ? "Meta Ads ao vivo · " + (dashboard.scope || selectedPeriod.textContent) + ". Vendas, faturamento, agendamentos e atendimentos serão ativados na próxima conexão."
         : `Dados consolidados para ${month}. CA01 e CA02 estão incluídas.`;
     updated.textContent = dashboard.generatedAt
       ? `Última atualização: ${new Date(dashboard.generatedAt).toLocaleString("pt-BR")}.`
@@ -415,5 +420,9 @@ dailyDate.addEventListener("change", () => {
 });
 dailyFamily.addEventListener("change", renderDailyDetail);
 dailySearch.addEventListener("input", renderDailyDetail);
+dataRange.addEventListener("change", () => {
+  selectedRange = dataRange.value;
+  load();
+});
 refresh.addEventListener("click", load);
 load({ initializeTrend: true });
