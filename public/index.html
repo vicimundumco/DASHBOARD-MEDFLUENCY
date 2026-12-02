@@ -27,10 +27,21 @@
             <h2 id="timeline-title">Linha do tempo do funil</h2>
             <p id="selected-period" class="muted" aria-live="polite"></p>
           </div>
-          <div class="timeline-years" aria-label="Navegação por ano">
-            <button id="previous-year" type="button">Ano anterior</button>
-            <span id="timeline-year" aria-live="polite"></span>
-            <button id="next-year" type="button">Próximo ano</button>
+          <div class="timeline-actions">
+            <label class="range-control">Dados
+              <select id="data-range" aria-label="Período de dados">
+                <option value="month">Mês inteiro</option>
+                <option value="1">Hoje</option>
+                <option value="3">Últimos 3 dias</option>
+                <option value="7">Últimos 7 dias</option>
+                <option value="14">Últimos 14 dias</option>
+              </select>
+            </label>
+            <div class="timeline-years" aria-label="Navegação por ano">
+              <button id="previous-year" type="button">Ano anterior</button>
+              <span id="timeline-year" aria-live="polite"></span>
+              <button id="next-year" type="button">Próximo ano</button>
+            </div>
           </div>
         </div>
         <div id="timeline-months" class="timeline-months" role="group" aria-label="Meses do ano"></div>
