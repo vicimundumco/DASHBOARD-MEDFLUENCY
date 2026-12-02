@@ -7,12 +7,10 @@ const timelineYear = document.querySelector("#timeline-year");
 const selectedPeriod = document.querySelector("#selected-period");
 const previousYear = document.querySelector("#previous-year");
 const nextYear = document.querySelector("#next-year");
-const dataRange = document.querySelector("#data-range");
 const monthLabel = new Intl.DateTimeFormat("pt-BR", { month: "long" });
 const today = new Date();
 let year = today.getFullYear();
 let selectedMonth = monthKey(year, today.getMonth());
-let selectedRange = "month";
 let currentRequest;
 const search = document.querySelector("#search");
 const refresh = document.querySelector("#refresh");
@@ -23,6 +21,9 @@ const dailyPeriod = document.querySelector("#daily-period");
 const dailyPlot = document.querySelector("#daily-plot");
 const dailyRows = document.querySelector("#daily-rows");
 const dailyDate = document.querySelector("#daily-date");
+const dailyRange = document.querySelector("#daily-range");
+const dailyDateControl = document.querySelector("#daily-date-control");
+const dailyDetailNoteText = document.querySelector("#daily-detail-note-text");
 const dailyFamily = document.querySelector("#daily-family");
 const dailySearch = document.querySelector("#daily-search");
 const dailyDetailPeriod = document.querySelector("#daily-detail-period");
@@ -144,19 +145,59 @@ function dailyLabel(metric, value) {
   return count(value);
 }
 
+function visibleDailyDates() {
+  const days = (dashboard?.daily || []).map((row) => row.date).sort();
+  if (dailyRange.value === "date") return selectedDailyDate ? [selectedDailyDate] : [];
+  const range = Number(dailyRange.value);
+  const until = days.at(-1);
+  if (!until || ![1, 3, 7, 14].includes(range)) return [];
+  const since = new Date(until + "T12:00:00Z");
+  since.setUTCDate(since.getUTCDate() - range + 1);
+  const first = since.toISOString().slice(0, 10);
+  return days.filter((date) => date >= first && date <= until);
+}
+
+function aggregateDailyDetails(entries) {
+  const groups = new Map();
+  const metrics = ["spend", "leads", "linkClicks", "impressions", "reach", "appointments", "attendances", "sales", "revenue"];
+  entries.forEach((entry) => {
+    const current = groups.get(entry.key) || { ...entry, campaignNames: [], spend: 0, leads: 0, linkClicks: 0, impressions: 0, reach: 0, appointments: null, attendances: null, sales: null, revenue: null };
+    metrics.forEach((metric) => {
+      if (!Number.isFinite(entry[metric])) return;
+      if (["appointments", "attendances", "sales", "revenue"].includes(metric) && current[metric] == null) current[metric] = 0;
+      current[metric] += entry[metric];
+    });
+    entry.campaignNames.forEach((name) => { if (!current.campaignNames.includes(name)) current.campaignNames.push(name); });
+    groups.set(entry.key, current);
+  });
+  return [...groups.values()].map((row) => ({
+    ...row, cpl: row.leads ? row.spend / row.leads : null, cpc: row.linkClicks ? row.spend / row.linkClicks : null,
+    ctr: ratioPercent(row.linkClicks, row.impressions), cpm: row.impressions ? (row.spend / row.impressions) * 1000 : null,
+    leadRate: ratioPercent(row.leads, row.linkClicks), roas: row.spend ? row.revenue / row.spend : null
+  }));
+}
+
+function dailyRangeLabel(dates) {
+  if (!dates.length) return "Sem dados no período selecionado";
+  const format = (date) => new Date(date + "T12:00:00").toLocaleDateString("pt-BR");
+  if (dailyRange.value === "date") return format(dates[0]);
+  const range = Number(dailyRange.value);
+  return range === 1 ? "Hoje · " + format(dates.at(-1)) : "Últimos " + range + " dias · " + format(dates[0]) + " a " + format(dates.at(-1));
+}
+
 function renderDailyDetail() {
-  const date = selectedDailyDate;
+  const dates = visibleDailyDates();
   const family = dailyFamily.value;
   const term = normalSearch(dailySearch.value);
-  const rows = (dashboard?.dailyDetails || []).filter((row) => row.date === date)
+  const rows = aggregateDailyDetails((dashboard?.dailyDetails || []).filter((row) => dates.includes(row.date)))
     .filter((row) => !family || row.family === family)
     .filter((row) => normalSearch([row.family, row.location, ...row.campaignNames].join(" ")).includes(term))
     .sort((a, b) => b.spend - a.spend);
-  dailyDetailPeriod.textContent = date
-    ? `${new Date(`${date}T12:00:00`).toLocaleDateString("pt-BR")} · ${rows.length} localidade${rows.length === 1 ? "" : "s"} com entrega`
-    : "Selecione um dia no gráfico acima.";
-  dailyDetailRows.innerHTML = rows.length ? `${rows.map((row) => `<tr><td><div class="campaign"><strong>${escape(row.family)} · ${escape(row.location)}</strong><span>${escape(row.campaignNames.join(" · "))}</span></div></td><td><span class="badge active">Rodou no dia</span></td><td>${amount(row.spend)}</td><td>${count(row.leads)}</td><td>${amount(row.cpl)}</td><td>${count(row.linkClicks)}</td><td>${amount(row.cpc)}</td><td>${percent(row.ctr)}</td><td>${amount(row.cpm)}</td><td>${percent(row.leadRate)}</td><td>${count(row.appointments)}</td><td>${count(row.attendances)}</td><td>${count(row.sales)}</td><td>${amount(row.revenue)}</td><td>${row.roas == null ? "—" : `${row.roas.toFixed(2)}x`}</td></tr>`).join("")}${dailyTotalRow(rows)}`
-    : '<tr><td colspan="15">Nenhuma localidade com entrega para este filtro.</td></tr>';
+  const isDay = dailyRange.value === "date" || dailyRange.value === "1";
+  dailyDateControl.hidden = dailyRange.value !== "date";
+  dailyDetailNoteText.textContent = "Métricas de Meta Ads por localidade que teve entrega " + (isDay ? "no dia." : "no período.");
+  dailyDetailPeriod.textContent = dates.length ? dailyRangeLabel(dates) + " · " + rows.length + " localidade" + (rows.length === 1 ? "" : "s") + " com entrega" : "Sem localidades com entrega para este período.";
+  dailyDetailRows.innerHTML = rows.length ? `${rows.map((row) => `<tr><td><div class="campaign"><strong>${escape(row.family)} · ${escape(row.location)}</strong><span>${escape(row.campaignNames.join(" · "))}</span></div></td><td><span class="badge active">${isDay ? "Rodou no dia" : "Rodou no período"}</span></td><td>${amount(row.spend)}</td><td>${count(row.leads)}</td><td>${amount(row.cpl)}</td><td>${count(row.linkClicks)}</td><td>${amount(row.cpc)}</td><td>${percent(row.ctr)}</td><td>${amount(row.cpm)}</td><td>${percent(row.leadRate)}</td><td>${count(row.appointments)}</td><td>${count(row.attendances)}</td><td>${count(row.sales)}</td><td>${amount(row.revenue)}</td><td>${row.roas == null ? "—" : `${row.roas.toFixed(2)}x`}</td></tr>`).join("")}${dailyTotalRow(rows)}` : '<tr><td colspan="15">Nenhuma localidade com entrega para este filtro.</td></tr>';
 }
 
 function normalSearch(value = "") {
@@ -319,7 +360,6 @@ async function load({ initializeTrend = false } = {}) {
   const request = new AbortController();
   currentRequest = request;
   const month = selectedMonth;
-  const range = selectedRange;
   notice.className = "notice loading";
   notice.textContent = "Atualizando Meta Ads e planilhas...";
   renderShare("Carregando participação…");
@@ -328,7 +368,7 @@ async function load({ initializeTrend = false } = {}) {
   refresh.disabled = true;
   exportCsv.disabled = true;
   try {
-    const monthlyResponse = fetch(`/api/dashboard?month=${month}&range=${encodeURIComponent(range)}`, { signal: request.signal });
+    const monthlyResponse = fetch(`/api/dashboard?month=${month}`, { signal: request.signal });
     if (initializeTrend) {
       updateTrend(month, monthlyResponse.then(async (response) => response.ok ? response.clone().json() : null));
     }
@@ -412,17 +452,16 @@ dailyPlot.addEventListener("click", (event) => {
   const button = event.target.closest("button[data-date]");
   if (!button) return;
   selectedDailyDate = button.dataset.date;
+  dailyRange.value = "date";
   renderDaily();
 });
 dailyDate.addEventListener("change", () => {
   selectedDailyDate = dailyDate.value;
+  dailyRange.value = "date";
   renderDaily();
 });
+dailyRange.addEventListener("change", renderDailyDetail);
 dailyFamily.addEventListener("change", renderDailyDetail);
 dailySearch.addEventListener("input", renderDailyDetail);
-dataRange.addEventListener("change", () => {
-  selectedRange = dataRange.value;
-  load();
-});
 refresh.addEventListener("click", load);
 load({ initializeTrend: true });
