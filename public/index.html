@@ -78,17 +78,27 @@
             <p id="daily-detail-period" class="muted">Selecione um dia no gráfico acima.</p>
           </div>
           <div class="controls">
-            <label>Período
-              <select id="daily-range">
-                <option value="custom">Personalizado</option>
-                <option value="1">Hoje</option>
-                <option value="3">Últimos 3 dias</option>
-                <option value="7">Últimos 7 dias</option>
-                <option value="14">Últimos 14 dias</option>
-              </select>
-            </label>
-            <label>De <input id="daily-start" type="date" /></label>
-            <label>Até <input id="daily-end" type="date" /></label>
+            <div class="period-control">
+              <span>Período</span>
+              <details id="daily-period-menu" class="period-menu">
+                <summary id="daily-period-summary">Personalizado</summary>
+                <div class="period-options">
+                  <div class="period-presets" role="group" aria-label="Atalhos de período">
+                    <button type="button" data-daily-range="1">Hoje</button>
+                    <button type="button" data-daily-range="2">Ontem</button>
+                    <button type="button" data-daily-range="3">3 dias</button>
+                    <button type="button" data-daily-range="7">7 dias</button>
+                    <button type="button" data-daily-range="14">14 dias</button>
+                    <button type="button" data-daily-range="custom">Personalizado</button>
+                  </div>
+                  <div class="period-custom">
+                    <label>De <input id="daily-start" type="date" /></label>
+                    <label>Até <input id="daily-end" type="date" /></label>
+                    <button id="daily-range-apply" type="button">Aplicar</button>
+                  </div>
+                </div>
+              </details>
+            </div>
             <label>Família
               <select id="daily-family">
                 <option value="">Todas</option>
