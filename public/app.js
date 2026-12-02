@@ -20,9 +20,9 @@ const dailyMetric = document.querySelector("#daily-metric");
 const dailyPeriod = document.querySelector("#daily-period");
 const dailyPlot = document.querySelector("#daily-plot");
 const dailyRows = document.querySelector("#daily-rows");
-const dailyDate = document.querySelector("#daily-date");
+const dailyStart = document.querySelector("#daily-start");
+const dailyEnd = document.querySelector("#daily-end");
 const dailyRange = document.querySelector("#daily-range");
-const dailyDateControl = document.querySelector("#daily-date-control");
 const dailyDetailNoteText = document.querySelector("#daily-detail-note-text");
 const dailyFamily = document.querySelector("#daily-family");
 const dailySearch = document.querySelector("#daily-search");
@@ -145,16 +145,31 @@ function dailyLabel(metric, value) {
   return count(value);
 }
 
-function visibleDailyDates() {
+function selectedDailyWindow() {
   const days = (dashboard?.daily || []).map((row) => row.date).sort();
-  if (dailyRange.value === "date") return selectedDailyDate ? [selectedDailyDate] : [];
+  const fallback = days.at(-1) || "";
   const range = Number(dailyRange.value);
-  const until = days.at(-1);
-  if (!until || ![1, 3, 7, 14].includes(range)) return [];
-  const since = new Date(until + "T12:00:00Z");
-  since.setUTCDate(since.getUTCDate() - range + 1);
-  const first = since.toISOString().slice(0, 10);
-  return days.filter((date) => date >= first && date <= until);
+  let start;
+  let end;
+  if (dailyRange.value === "custom") {
+    start = dailyStart.value || selectedDailyDate || fallback;
+    end = dailyEnd.value || selectedDailyDate || fallback;
+    if (start > end) [start, end] = [end, start];
+  } else {
+    end = fallback;
+    const first = new Date(end + "T12:00:00Z");
+    first.setUTCDate(first.getUTCDate() - range + 1);
+    start = first.toISOString().slice(0, 10);
+  }
+  dailyStart.value = start;
+  dailyEnd.value = end;
+  const locked = dailyRange.value !== "custom";
+  dailyStart.disabled = locked;
+  dailyEnd.disabled = locked;
+  return {
+    start, end, range,
+    dates: days.filter((date) => date >= start && date <= end)
+  };
 }
 
 function aggregateDailyDetails(entries) {
@@ -177,26 +192,27 @@ function aggregateDailyDetails(entries) {
   }));
 }
 
-function dailyRangeLabel(dates) {
-  if (!dates.length) return "Sem dados no período selecionado";
-  const format = (date) => new Date(date + "T12:00:00").toLocaleDateString("pt-BR");
-  if (dailyRange.value === "date") return format(dates[0]);
-  const range = Number(dailyRange.value);
-  return range === 1 ? "Hoje · " + format(dates.at(-1)) : "Últimos " + range + " dias · " + format(dates[0]) + " a " + format(dates.at(-1));
+function dailyRangeLabel(window) {
+  const format = (date) => date ? new Date(date + "T12:00:00").toLocaleDateString("pt-BR") : "—";
+  const dates = "De " + format(window.start) + " até " + format(window.end);
+  if (dailyRange.value === "custom") return dates;
+  if (window.range === 1) return "Hoje · " + dates;
+  return "Últimos " + window.range + " dias · " + dates;
 }
 
 function renderDailyDetail() {
-  const dates = visibleDailyDates();
+  const window = selectedDailyWindow();
   const family = dailyFamily.value;
   const term = normalSearch(dailySearch.value);
-  const rows = aggregateDailyDetails((dashboard?.dailyDetails || []).filter((row) => dates.includes(row.date)))
+  const rows = aggregateDailyDetails((dashboard?.dailyDetails || []).filter((row) => window.dates.includes(row.date)))
     .filter((row) => !family || row.family === family)
     .filter((row) => normalSearch([row.family, row.location, ...row.campaignNames].join(" ")).includes(term))
     .sort((a, b) => b.spend - a.spend);
-  const isDay = dailyRange.value === "date" || dailyRange.value === "1";
-  dailyDateControl.hidden = dailyRange.value !== "date";
+  const isDay = window.start === window.end;
   dailyDetailNoteText.textContent = "Métricas de Meta Ads por localidade que teve entrega " + (isDay ? "no dia." : "no período.");
-  dailyDetailPeriod.textContent = dates.length ? dailyRangeLabel(dates) + " · " + rows.length + " localidade" + (rows.length === 1 ? "" : "s") + " com entrega" : "Sem localidades com entrega para este período.";
+  dailyDetailPeriod.textContent = window.start && window.end
+    ? dailyRangeLabel(window) + " · " + rows.length + " localidade" + (rows.length === 1 ? "" : "s") + " com entrega"
+    : "Sem dados para este período.";
   dailyDetailRows.innerHTML = rows.length ? `${rows.map((row) => `<tr><td><div class="campaign"><strong>${escape(row.family)} · ${escape(row.location)}</strong><span>${escape(row.campaignNames.join(" · "))}</span></div></td><td><span class="badge active">${isDay ? "Rodou no dia" : "Rodou no período"}</span></td><td>${amount(row.spend)}</td><td>${count(row.leads)}</td><td>${amount(row.cpl)}</td><td>${count(row.linkClicks)}</td><td>${amount(row.cpc)}</td><td>${percent(row.ctr)}</td><td>${amount(row.cpm)}</td><td>${percent(row.leadRate)}</td><td>${count(row.appointments)}</td><td>${count(row.attendances)}</td><td>${count(row.sales)}</td><td>${amount(row.revenue)}</td><td>${row.roas == null ? "—" : `${row.roas.toFixed(2)}x`}</td></tr>`).join("")}${dailyTotalRow(rows)}` : '<tr><td colspan="15">Nenhuma localidade com entrega para este filtro.</td></tr>';
 }
 
@@ -207,9 +223,12 @@ function normalSearch(value = "") {
 function renderDaily() {
   const days = dashboard?.daily || [];
   if (!days.some((row) => row.date === selectedDailyDate)) selectedDailyDate = days.at(-1)?.date || "";
-  dailyDate.min = days[0]?.date || "";
-  dailyDate.max = days.at(-1)?.date || "";
-  dailyDate.value = selectedDailyDate;
+  dailyStart.min = days[0]?.date || "";
+  dailyStart.max = days.at(-1)?.date || "";
+  dailyEnd.min = days[0]?.date || "";
+  dailyEnd.max = days.at(-1)?.date || "";
+  if (!dailyStart.value) dailyStart.value = selectedDailyDate;
+  if (!dailyEnd.value) dailyEnd.value = selectedDailyDate;
   const scope = dashboard?.scope || selectedPeriod.textContent;
   dailyPeriod.textContent = days.length
     ? scope + " · Selecione uma barra para abrir as localidades do dia"
@@ -452,13 +471,20 @@ dailyPlot.addEventListener("click", (event) => {
   const button = event.target.closest("button[data-date]");
   if (!button) return;
   selectedDailyDate = button.dataset.date;
-  dailyRange.value = "date";
+  dailyRange.value = "custom";
+  dailyStart.value = selectedDailyDate;
+  dailyEnd.value = selectedDailyDate;
   renderDaily();
 });
-dailyDate.addEventListener("change", () => {
-  selectedDailyDate = dailyDate.value;
-  dailyRange.value = "date";
-  renderDaily();
+dailyStart.addEventListener("change", () => {
+  dailyRange.value = "custom";
+  selectedDailyDate = dailyStart.value;
+  renderDailyDetail();
+});
+dailyEnd.addEventListener("change", () => {
+  dailyRange.value = "custom";
+  selectedDailyDate = dailyEnd.value;
+  renderDailyDetail();
 });
 dailyRange.addEventListener("change", renderDailyDetail);
 dailyFamily.addEventListener("change", renderDailyDetail);
