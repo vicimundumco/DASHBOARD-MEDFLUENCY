@@ -71,7 +71,7 @@
         <details class="rules-panel">
           <summary>Configurar cores <span id="rule-count"></span></summary>
           <div class="rules-body">
-            <p class="panel-caption">Escolha o público antes de definir os limites e as cores. As configurações valem para todos os meses e ficam salvas neste navegador.</p>
+            <p class="panel-caption">Escolha o público antes de definir os limites e as cores. As configurações são compartilhadas com a aba Dia a dia e ficam salvas neste navegador.</p>
             <form id="rules-form" class="rules-form">
               <label>Público da regra <select id="rule-family"><option value="MEDICOS">Médicos</option><option value="SAUDE">Saúde</option></select></label>
               <label>Indicador <select id="rule-metric"></select></label>
@@ -172,20 +172,22 @@
                 </div>
               </details>
             </div>
-            <label>Família
+            <label>Público
               <select id="daily-family">
-                <option value="">Todas</option>
+                <option value="">Todos</option>
                 <option value="MEDICOS">Médicos</option>
                 <option value="SAUDE">Saúde</option>
               </select>
             </label>
             <label>Buscar <input id="daily-search" type="search" placeholder="Campanha ou localidade" /></label>
+            <label id="daily-color-order" hidden>Ordenar por faixa <select id="daily-color-sort"></select></label>
+            <button id="daily-color-direction" class="secondary-button" type="button" hidden>Crítico primeiro</button>
           </div>
         </div>
-        <p class="daily-detail-note"><span id="daily-detail-note-text">Métricas de Meta Ads por localidade que teve entrega no dia.</span> A visão diária mostra a entrega de mídia. Consulte o consolidado para os indicadores comerciais disponíveis.</p>
-        <div class="table-wrap">
+        <p class="daily-detail-note"><span id="daily-detail-note-text">Métricas de Meta Ads por localidade que teve entrega no dia.</span> <span>As regras de cada público valem para o período selecionado. O gráfico geral, que reúne os públicos, não recebe essas cores.</span> <button id="daily-edit-rules" class="text-button" type="button">Configurar regras</button></p>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Tabela de localidades no período">
           <table>
-            <thead><tr><th>Campanha / localidade</th><th>Status no dia</th><th>Investimento</th><th>Leads</th><th>CPL</th><th>Cliques link</th><th>CPC link</th><th>CTR link</th><th>CPM</th><th>Lead/clique</th><th>Agend.</th><th>Atend.</th><th>Vendas</th><th>Faturamento</th><th>ROAS</th></tr></thead>
+            <thead><tr><th>Campanha / localidade</th><th>Status no dia</th><th>Investimento</th><th>Leads</th><th>% dos leads</th><th>CPL</th><th>Cliques link</th><th>CPC link</th><th>CTR link</th><th>CPM</th><th>Lead/clique</th><th>Agend.</th><th>Atend.</th><th>Atend./leads</th><th>Vendas</th><th>Faturamento</th><th>ROAS</th></tr></thead>
             <tbody id="daily-detail-rows"></tbody>
           </table>
         </div>
