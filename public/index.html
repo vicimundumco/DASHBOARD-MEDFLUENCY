@@ -69,39 +69,12 @@
           <p id="row-count" class="muted" aria-live="polite"></p>
         </div>
         <details class="rules-panel">
-          <summary>Configurar cores <span id="rule-count"></span></summary>
+          <summary>Faixas de CPL por público</summary>
           <div class="rules-body">
-            <p class="panel-caption">Escolha o público antes de definir os limites e as cores. As configurações são compartilhadas com a aba Dia a dia e ficam salvas neste navegador.</p>
-            <form id="rules-form" class="rules-form">
-              <label>Público da regra <select id="rule-family"><option value="MEDICOS">Médicos</option><option value="SAUDE">Saúde</option></select></label>
-              <label>Indicador <select id="rule-metric"></select></label>
-              <label>Limite inferior <input id="rule-low" inputmode="decimal" placeholder="Ex.: 10,50" required /></label>
-              <label>Limite superior <input id="rule-high" inputmode="decimal" placeholder="Ex.: 20" required /></label>
-              <label>Melhor resultado <select id="rule-direction"><option value="low">Quanto menor, melhor</option><option value="high">Quanto maior, melhor</option></select></label>
-              <fieldset class="rule-colors"><legend>Cores das faixas</legend>
-                <div><label>Crítico <span class="color-entry"><input id="rule-color-critical" placeholder="#RRGGBB" required maxlength="7" /></span></label>
-                <label>Atenção <span class="color-entry"><input id="rule-color-warning" placeholder="#RRGGBB" required maxlength="7" /></span></label>
-                <label>Favorável <span class="color-entry"><input id="rule-color-good" placeholder="#RRGGBB" required maxlength="7" /></span></label></div>
-              </fieldset>
-              <div class="rule-actions"><button type="submit" class="primary-button">Salvar regra</button>
-              <button id="rule-remove" type="button" class="secondary-button">Remover regra</button></div>
-            </form>
-            <p id="rule-message" class="panel-caption" role="status"></p>
-            <ul id="rules-legend" class="rules-legend" aria-label="Legenda de cores"></ul>
-            <details class="audience-colors">
-              <summary>Cores de identificação dos públicos</summary>
-              <form id="audience-colors-form" class="rules-form">
-                <label>Médicos <span class="color-entry"><input id="audience-color-medicos" placeholder="#RRGGBB" maxlength="7" /></span></label>
-                <label>Saúde <span class="color-entry"><input id="audience-color-saude" placeholder="#RRGGBB" maxlength="7" /></span></label>
-                <button type="submit" class="secondary-button">Salvar cores dos públicos</button>
-              </form>
-              <p id="audience-colors-status" class="panel-caption" role="status"></p>
-            </details>
+            <ul id="rules-legend" class="rules-legend" aria-label="Faixas oficiais do CPL"></ul>
+            <p class="panel-caption">As faixas valem para todos os visitantes. Valores sem CPL ficam sem cor.</p>
           </div>
         </details>
-        <div id="color-key" class="color-key" hidden aria-label="Significado das cores">
-          <span class="metric-level level-0">Crítico</span><span class="metric-level level-1">Atenção</span><span class="metric-level level-2">Favorável</span><span class="muted">As cores seguem as regras de cada público.</span>
-        </div>
         <div class="table-wrap funnel-scroll" tabindex="0" role="region" aria-label="Tabela de campanhas; role para ver mais colunas">
           <table id="funnel-table">
             <thead><tr><th>Campanha / localidade</th><th>Status</th><th>Investimento</th><th>Leads</th><th>% dos leads</th><th>CPL</th><th>Cliques link</th><th>CPC link</th><th>CTR link</th><th>CPM</th><th>Lead/clique</th><th>Agend.</th><th>Atend.</th><th>Atend./leads</th><th>Vendas</th><th>Faturamento</th><th>ROAS</th></tr></thead>
@@ -184,7 +157,13 @@
             <button id="daily-color-direction" class="secondary-button" type="button" hidden>Crítico primeiro</button>
           </div>
         </div>
-        <p class="daily-detail-note"><span id="daily-detail-note-text">Métricas de Meta Ads por localidade que teve entrega no dia.</span> <span>As regras de cada público valem para o período selecionado. O gráfico geral, que reúne os públicos, não recebe essas cores.</span> <button id="daily-edit-rules" class="text-button" type="button">Configurar regras</button></p>
+        <p class="daily-detail-note"><span id="daily-detail-note-text">Métricas de Meta Ads por localidade que teve entrega no dia.</span> <span>As regras de cada público valem para o período selecionado. O gráfico geral, que reúne os públicos, não recebe essas cores.</span></p>
+        <details class="rules-panel">
+          <summary>Faixas de CPL por público</summary>
+          <div class="rules-body">
+            <ul id="daily-rules-legend" class="rules-legend" aria-label="Faixas oficiais do CPL no dia a dia"></ul>
+          </div>
+        </details>
         <div class="table-wrap" tabindex="0" role="region" aria-label="Tabela de localidades no período">
           <table>
             <thead><tr><th>Campanha / localidade</th><th>Status no dia</th><th>Investimento</th><th>Leads</th><th>% dos leads</th><th>CPL</th><th>Cliques link</th><th>CPC link</th><th>CTR link</th><th>CPM</th><th>Lead/clique</th><th>Agend.</th><th>Atend.</th><th>Atend./leads</th><th>Vendas</th><th>Faturamento</th><th>ROAS</th></tr></thead>
