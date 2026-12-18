@@ -4,19 +4,18 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Med Fluency | Operação de mídia</title>
-    <meta name="description" content="Meta Ads, agendamentos, atendimentos e faturamento em uma única visão." />
+    <meta name="description" content="Painel de desempenho de mídia e acompanhamento de agendamentos e atendimentos." />
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
     <main>
       <header class="topbar">
         <div>
-          <p class="eyebrow">MED FLUENCY · PERFORMANCE</p>
-          <h1>Operação de mídia</h1>
-          <p class="subhead">Meta Ads, agendamentos, atendimentos e faturamento por campanha/localidade.</p>
+          <p class="eyebrow">MED FLUENCY  /  INTELIGÊNCIA DE MÍDIA</p>
+          <h1>Painel de performance</h1>
+          <p class="subhead">Da mídia ao atendimento, por campanha e localidade.</p>
         </div>
         <div class="controls" aria-label="Filtros">
-          <label>Buscar <input id="search" type="search" placeholder="Campanha, sigla ou localidade" /></label>
           <button id="refresh" type="button">Atualizar dados</button>
         </div>
       </header>
@@ -24,7 +23,7 @@
       <section class="panel timeline" aria-labelledby="timeline-title">
         <div class="timeline-header">
           <div>
-            <h2 id="timeline-title">Linha do tempo do funil</h2>
+            <h2 id="timeline-title">Período da análise</h2>
             <p id="selected-period" class="muted" aria-live="polite"></p>
           </div>
           <div class="timeline-years" aria-label="Navegação por ano">
@@ -36,8 +35,61 @@
         <div id="timeline-months" class="timeline-months" role="group" aria-label="Meses do ano"></div>
       </section>
 
-      <section id="notice" class="notice loading">Carregando dados das fontes...</section>
-      <section id="cards" class="cards" aria-live="polite"></section>
+      <section id="notice" class="notice loading" role="status">Carregando dados das fontes...</section>
+      <nav class="view-nav" aria-label="Visões do painel">
+        <button type="button" data-view="overview" aria-controls="view-overview" aria-pressed="true">Visão geral</button>
+        <button type="button" data-view="daily" aria-controls="view-daily" aria-pressed="false">Dia a dia</button>
+        <button type="button" data-view="trends" aria-controls="view-trends" aria-pressed="false">Tendências</button>
+      </nav>
+      <div class="dashboard-view" id="view-overview">
+        <section class="overview" aria-labelledby="overview-title">
+          <p class="eyebrow">01 · RESUMO</p>
+          <h2 id="overview-title">Indicadores do período</h2>
+          <p class="panel-caption">Totais do mês selecionado. Os filtros da tabela não alteram este resumo.</p>
+          <div id="cards" class="cards" aria-live="polite"></div>
+        </section>
+      <section class="panel funnel-panel" aria-labelledby="funnel-title">
+        <div class="panel-header">
+          <div><p class="eyebrow">02 · DESEMPENHO</p><h2 id="funnel-title">Funil por campanha</h2><p class="panel-caption">Compare localidades. Clique nos títulos para ordenar.</p></div>
+          <div class="controls funnel-tools">
+            <button id="metric-columns" class="secondary-button" type="button" aria-pressed="false">Mais métricas</button>
+            <button id="export-csv" class="secondary-button" type="button" disabled>Exportar CSV</button>
+          </div>
+        </div>
+        <div class="funnel-filters">
+          <label class="search-filter">Buscar na tabela <input id="search" type="search" placeholder="Campanha ou localidade" /></label>
+          <label>Ordenar por cor <select id="color-sort"><option value="">Sem ordem por cor</option></select></label>
+          <button id="color-direction" class="secondary-button" type="button" hidden>Crítico primeiro</button>
+          <p id="row-count" class="muted" aria-live="polite"></p>
+        </div>
+        <details class="rules-panel">
+          <summary>Configurar cores <span id="rule-count"></span></summary>
+          <div class="rules-body">
+            <p class="panel-caption">Defina os dois limites de cada indicador. As cores ficam salvas neste navegador e valem para todos os meses.</p>
+            <form id="rules-form" class="rules-form">
+              <label>Indicador <select id="rule-metric"></select></label>
+              <label>Limite inferior <input id="rule-low" inputmode="decimal" placeholder="Ex.: 10,50" required /></label>
+              <label>Limite superior <input id="rule-high" inputmode="decimal" placeholder="Ex.: 20" required /></label>
+              <label>Melhor resultado <select id="rule-direction"><option value="low">Quanto menor, melhor</option><option value="high">Quanto maior, melhor</option></select></label>
+              <button type="submit" class="primary-button">Salvar regra</button>
+              <button id="rule-remove" type="button" class="secondary-button">Remover regra</button>
+            </form>
+            <p id="rule-message" class="panel-caption" role="status"></p>
+            <ul id="rules-legend" class="rules-legend" aria-label="Legenda de cores"></ul>
+          </div>
+        </details>
+        <div id="color-key" class="color-key" hidden aria-label="Significado das cores">
+          <span class="metric-level level-0">Crítico</span><span class="metric-level level-1">Atenção</span><span class="metric-level level-2">Favorável</span>
+        </div>
+        <div class="table-wrap funnel-scroll" tabindex="0" role="region" aria-label="Tabela de campanhas; role para ver mais colunas">
+          <table id="funnel-table">
+            <thead><tr><th>Campanha / localidade</th><th>Status</th><th>Investimento</th><th>Leads</th><th>% dos leads</th><th>CPL</th><th>Cliques link</th><th>CPC link</th><th>CTR link</th><th>CPM</th><th>Lead/clique</th><th>Agend.</th><th>Atend.</th><th>Atend./leads</th><th>Vendas</th><th>Faturamento</th><th>ROAS</th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+      </section>
+      </div>
+      <div class="dashboard-view" id="view-daily" hidden>
       <section class="panel daily-panel" aria-labelledby="daily-title">
         <div class="panel-header">
           <div>
@@ -109,7 +161,7 @@
             <label>Buscar <input id="daily-search" type="search" placeholder="Campanha ou localidade" /></label>
           </div>
         </div>
-        <p class="daily-detail-note"><span id="daily-detail-note-text">Métricas de Meta Ads por localidade que teve entrega no dia.</span> Agendamento, atendimento e vendas entram após a conexão das planilhas.</p>
+        <p class="daily-detail-note"><span id="daily-detail-note-text">Métricas de Meta Ads por localidade que teve entrega no dia.</span> A visão diária mostra a entrega de mídia. Consulte o consolidado para os indicadores comerciais disponíveis.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Campanha / localidade</th><th>Status no dia</th><th>Investimento</th><th>Leads</th><th>CPL</th><th>Cliques link</th><th>CPC link</th><th>CTR link</th><th>CPM</th><th>Lead/clique</th><th>Agend.</th><th>Atend.</th><th>Vendas</th><th>Faturamento</th><th>ROAS</th></tr></thead>
@@ -117,7 +169,8 @@
           </table>
         </div>
       </section>
-      <div class="dashboard-visuals">
+      </div>
+      <div class="dashboard-visuals dashboard-view" id="view-trends" hidden>
         <section class="panel trend" aria-labelledby="trend-title">
           <div class="panel-header">
             <h2 id="trend-title">Evolução mensal por campanha</h2>
@@ -177,46 +230,6 @@
           </div>
         </section>
       </div>
-      <section class="panel">
-        <div class="panel-header">
-          <div><p class="eyebrow">VISÃO POR CAMPANHA / LOCALIDADE</p><h2>Funil consolidado</h2></div>
-          <div class="funnel-actions">
-            <p id="row-count" class="muted"></p>
-            <div class="controls">
-              <label>Classificar por
-                <select id="sort-field">
-                  <option value="">Ordem original</option>
-                <option value="family">Campanha / localidade</option>
-                <option value="active">Status</option>
-                <option value="spend">Investimento</option>
-                <option value="leads">Leads</option>
-                <option value="leadShare">Participação nos leads totais</option>
-                <option value="cpl">CPL</option>
-                <option value="linkClicks">Cliques link</option>
-                <option value="cpc">CPC link</option>
-                <option value="ctr">CTR link</option>
-                <option value="cpm">CPM</option>
-                <option value="leadRate">Lead/clique</option>
-                <option value="appointments">Agendamentos</option>
-                <option value="attendances">Atendimentos</option>
-                <option value="leadToAttendanceRate">Atendimentos/Leads</option>
-                <option value="sales">Vendas</option>
-                <option value="revenue">Faturamento</option>
-                <option value="roas">ROAS</option>
-                </select>
-              </label>
-              <button id="sort-direction" type="button" disabled>Decrescente</button>
-              <button id="export-csv" type="button" disabled>Exportar CSV</button>
-            </div>
-          </div>
-        </div>
-        <div class="table-wrap">
-          <table id="funnel-table">
-            <thead><tr><th>Campanha / localidade</th><th>Status</th><th>Investimento</th><th>Leads</th><th>Participação nos leads totais</th><th>CPL</th><th>Cliques link</th><th>CPC link</th><th>CTR link</th><th>CPM</th><th>Lead/clique</th><th>Agend.</th><th>Atend.</th><th>Atendimentos/Leads</th><th>Vendas</th><th>Faturamento</th><th>ROAS</th></tr></thead>
-            <tbody id="rows"></tbody>
-          </table>
-        </div>
-      </section>
       <footer id="updated" class="muted"></footer>
     </main>
     <script type="module" src="/app.js"></script>
