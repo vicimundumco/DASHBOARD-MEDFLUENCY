@@ -82,7 +82,8 @@ function renderTimeline() {
 
 function selectPeriod() {
   const [year, month] = selectedMonth.split("-").map(Number);
-  selectedPeriod.textContent = `${monthLabel.format(new Date(year, month - 1, 1))} de ${year}`;
+  const label = monthLabel.format(new Date(year, month - 1, 1));
+  selectedPeriod.textContent = `${label.charAt(0).toUpperCase() + label.slice(1)} de ${year}`;
   for (const button of timeline.children) {
     button.setAttribute("aria-pressed", String(button.value === selectedMonth));
   }
@@ -388,6 +389,7 @@ function bindColumnSort(table, fields, select) {
     button.type = "button";
     button.className = "table-sort-header";
     button.textContent = cell.textContent.trim();
+    button.setAttribute("aria-label", button.textContent);
     button.title = "Clique para ordenar";
     button.addEventListener("click", () => select(fields[i]));
     cell.scope = "col";
@@ -659,7 +661,7 @@ async function load() {
       : dashboard.mode === "snapshot"
         ? `Snapshot fechado: ${dashboard.scope}. Meta, vendas, agendamentos e atendimentos consolidados.`
       : dashboard.mode === "public-live-totals"
-        ? "Meta Ads, agendamentos e atendimentos atualizados. Vendas e faturamento não estão publicados."
+        ? "Fontes: Meta Ads e planilhas de agendamentos e atendimentos."
       : dashboard.mode === "public-meta-only"
         ? (dashboard.appointmentStatus === "not-configured"
           ? "Meta Ads ao vivo. Não há planilha oficial de agendamentos para o mês selecionado."
