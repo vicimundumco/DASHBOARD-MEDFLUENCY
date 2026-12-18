@@ -475,3 +475,55 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 @media (max-width:620px) { .lead-bar { width:21px; } }
 
 .timeline-header p { text-transform:none; }
+
+/* Audience identity and performance status are intentionally independent. */
+.audience-panel { margin:0 0 16px; padding:15px 16px; }
+.audience-heading { display:flex; flex-wrap:wrap; gap:6px 20px; justify-content:space-between; align-items:baseline; }
+.audience-heading h2 { margin:0; font-size:1.16rem; letter-spacing:-.028em; }
+.audience-kpi { margin:0; font-size:.74rem; }
+.audience-rows { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:11px; }
+.audience-card { position:relative; border:1px solid var(--line); border-radius:10px; padding:10px 12px; min-width:0; background:#f8fafb; }
+.audience-filter-button { appearance:none; display:inline-flex; gap:6px; align-items:center; padding:0; background:none; border:0; font:inherit; font-weight:760; color:inherit; cursor:pointer; }
+.audience-filter-button span { color:var(--muted); font-size:.8rem; }
+.audience-filter-button:hover { text-decoration:underline; }
+.audience-filter-button::before,.audience-tag::before { content:""; width:7px; height:7px; border-radius:2px; background:var(--audience-color,#7a8b9b); border:1px solid #14213933; display:inline-block; flex:none; }
+.audience-leads { display:flex; align-items:baseline; gap:7px; margin-top:4px; }
+.audience-leads strong { font-size:1.36rem; letter-spacing:-.035em; }
+.audience-leads span { color:var(--muted); font-size:.73rem; }
+.audience-track { background:#e8edf2; height:6px; overflow:hidden; border-radius:999px; margin-top:5px; }
+.audience-track span { display:block; height:100%; background:var(--audience-color,#7a8b9b); border-radius:999px; }
+.audience-card dl { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin:9px 0 0; }
+.audience-card dt { color:var(--muted); font-size:.69rem; line-height:1.18; overflow-wrap:anywhere; }
+.audience-card dd { margin:3px 0 0; font-weight:700; font-size:.87rem; font-variant-numeric:tabular-nums; }
+.audience-tag,.funnel-scroll .campaign .audience-tag { display:inline-flex; align-items:center; gap:4px; font-size:.69rem; font-weight:700; color:var(--ink); align-self:center; line-height:1.2; overflow:visible; }
+.campaign .campaign-names { grid-column:1 / -1; }
+.funnel-scroll .campaign { grid-template-columns:minmax(0,max-content) minmax(0,max-content); align-items:baseline; column-gap:8px; }
+.lead-cell .lead-bar::before { background:var(--audience-color,#7a8b9b); }
+.custom-level:is(.level-0,.level-1,.level-2) { color:var(--ink); background:color-mix(in srgb,var(--level-color) 17%,#fff); }
+.custom-level:is(.level-0,.level-1,.level-2)::before { background:var(--level-color); border:1px solid #14213944; }
+.color-key .metric-level { color:var(--ink); background:#edf2f5; }
+.color-key .muted { margin:auto 0; font-size:.74rem; }
+.rule-colors { border:1px solid var(--line); border-radius:7px; padding:5px 7px 7px; margin:0; max-width:100%; }
+.rule-colors legend { color:var(--muted); font-size:.73rem; font-weight:700; }
+.rule-colors > div { display:flex; flex-wrap:wrap; gap:8px; }
+.rule-actions { display:flex; gap:6px; }
+.audience-colors { border-top:1px solid var(--line); margin-top:10px; }
+.audience-colors summary { padding:8px 0 0; }
+.color-entry { display:flex; align-items:center; gap:3px; min-width:0; }
+.color-entry input:not(.color-picker) { width:91px; min-width:0; }
+.color-entry .color-picker { width:30px; min-width:30px; padding:3px; cursor:pointer; }
+#funnel-family { max-width:160px; }
+@media (max-width:760px) {
+  .audience-card dl { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .funnel-scroll .campaign { grid-template-columns:1fr; gap:2px; }
+}
+@media (max-width:420px) {
+  .audience-panel { padding:11px; }
+  .audience-card { padding:8px; }
+  .audience-card dd { font-size:.78rem; }
+  .audience-card dt { font-size:.64rem; }
+}
+
+.funnel-filters .status-filter { display:flex; align-items:center; gap:6px; min-height:36px; color:var(--ink); }
+.funnel-filters .status-filter input { min-height:0; margin:0; accent-color:var(--brand); }
+.funnel-filters .status-filter:has(:disabled) { opacity:.6; }
