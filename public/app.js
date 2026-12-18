@@ -243,7 +243,7 @@ function renderDailyDetail() {
   dailyDetailPeriod.textContent = window.start && window.end
     ? dailyRangeLabel(window) + " · " + rows.length + " localidade" + (rows.length === 1 ? "" : "s") + " com entrega"
     : "Sem dados para este período.";
-  dailyDetailRows.innerHTML = rows.length ? `${rows.map((row) => `<tr><td><div class="campaign"><strong>${escape(row.family)} · ${escape(row.location)}</strong><span>${escape(row.campaignNames.join(" · "))}</span></div></td><td><span class="badge active">${isDay ? "Rodou no dia" : "Rodou no período"}</span></td><td>${amount(row.spend)}</td><td>${count(row.leads)}</td><td>${cost(row.cpl)}</td><td>${count(row.linkClicks)}</td><td>${cost(row.cpc)}</td><td>${percent(row.ctr)}</td><td>${cost(row.cpm)}</td><td>${percent(row.leadRate)}</td><td>${count(row.appointments)}</td><td>${count(row.attendances)}</td><td>${count(row.sales)}</td><td>${amount(row.revenue)}</td><td>${row.roas == null ? "—" : `${row.roas.toFixed(2)}x`}</td></tr>`).join("")}${dailyTotalRow(rows, isDay ? "do dia" : "do período")}` : '<tr><td colspan="15">Nenhuma localidade com entrega para este filtro.</td></tr>';
+  dailyDetailRows.innerHTML = rows.length ? `${rows.map((row) => `<tr><td>${campaignIdentity(row)}</td><td><span class="badge active">${isDay ? "Rodou no dia" : "Rodou no período"}</span></td><td>${amount(row.spend)}</td><td>${count(row.leads)}</td><td>${cost(row.cpl)}</td><td>${count(row.linkClicks)}</td><td>${cost(row.cpc)}</td><td>${percent(row.ctr)}</td><td>${cost(row.cpm)}</td><td>${percent(row.leadRate)}</td><td>${count(row.appointments)}</td><td>${count(row.attendances)}</td><td>${count(row.sales)}</td><td>${amount(row.revenue)}</td><td>${row.roas == null ? "—" : `${row.roas.toFixed(2)}x`}</td></tr>`).join("")}${dailyTotalRow(rows, isDay ? "do dia" : "do período")}` : '<tr><td colspan="15">Nenhuma localidade com entrega para este filtro.</td></tr>';
 }
 
 function normalSearch(value = "") {
@@ -417,17 +417,29 @@ const ruleMetrics = {
   appointments: ["Agendamentos", "high", count], attendances: ["Atendimentos", "high", count],
   leadToAttendanceRate: ["Atendimentos / leads (%)", "high", percent]
 };
+
 const levelNames = ["Crítico", "Atenção", "Favorável"];
-const storageKey = "med-fluency-rules-v1";
+const families = { MEDICOS: "Médicos", SAUDE: "Saúde" };
+const familyKeys = Object.keys(families);
+const storageKey = "med-fluency-audience-rules-v2";
+const validColor = (value) => typeof value === "string" && /^#[a-f0-9]{6}$/i.test(value);
 const validRule = (rule) => rule && Number.isFinite(rule.low) && Number.isFinite(rule.high) &&
-  rule.low >= 0 && rule.high > rule.low && ["low", "high"].includes(rule.direction);
-let rules = {};
+  rule.low >= 0 && rule.high > rule.low && ["low", "high"].includes(rule.direction) &&
+  Array.isArray(rule.colors) && rule.colors.length === 3 && rule.colors.every(validColor) &&
+  new Set(rule.colors.map(color => color.toLowerCase())).size === 3;
+const rules = Object.fromEntries(familyKeys.map(key => [key, {}]));
+const audienceColors = {};
 try {
   const saved = JSON.parse(localStorage.getItem(storageKey) || "{}");
-  for (const key of Object.keys(ruleMetrics)) if (validRule(saved?.[key])) rules[key] = saved[key];
+  for (const family of familyKeys) {
+    for (const metric of Object.keys(ruleMetrics)) {
+      if (validRule(saved?.rules?.[family]?.[metric])) rules[family][metric] = saved.rules[family][metric];
+    }
+    if (validColor(saved?.audienceColors?.[family])) audienceColors[family] = saved.audienceColors[family];
+  }
 } catch {}
 function saveRules() {
-  try { localStorage.setItem(storageKey, JSON.stringify(rules)); return true; } catch { return false; }
+  try { localStorage.setItem(storageKey, JSON.stringify({rules, audienceColors})); return true; } catch { return false; }
 }
 function parseThreshold(text) {
   const value = text.trim();
@@ -439,21 +451,25 @@ function colorLevel(value, rule) {
   if (value > rule.high) return rule.direction === "low" ? 0 : 2;
   return 1;
 }
-function sortedByColor(rows, field, favorableFirst) {
-  const rule = rules[field];
-  if (!rule) return rows;
+function sortedByColor(rows, field, favorableFirst, family) {
   return [...rows].sort((a, b) => {
-    const first = colorLevel(a[field], rule);
-    const second = colorLevel(b[field], rule);
+    const ruleA = rules[a.family]?.[field];
+    const ruleB = rules[b.family]?.[field];
+    const first = colorLevel(a[field], ruleA);
+    const second = colorLevel(b[field], ruleB);
     if (first === null) return second === null ? 0 : 1;
     if (second === null) return -1;
     const difference = first - second;
-    const byNumber = (a[field] - b[field]) * (rule.direction === "low" ? -1 : 1);
+    // Separate thresholds are comparable as bands, not as raw magnitudes across audiences.
+    const byNumber = family && ruleA === ruleB ? (a[field] - b[field]) * (ruleA.direction === "low" ? -1 : 1) : 0;
     return (difference || byNumber) * (favorableFirst ? -1 : 1);
   });
 }
 const colorSort = document.querySelector("#color-sort");
 const colorDirection = document.querySelector("#color-direction");
+const funnelFamily = document.querySelector("#funnel-family");
+const activeOnly = document.querySelector("#active-only");
+const ruleFamily = document.querySelector("#rule-family");
 const ruleMetric = document.querySelector("#rule-metric");
 const ruleLow = document.querySelector("#rule-low");
 const ruleHigh = document.querySelector("#rule-high");
@@ -462,52 +478,104 @@ const ruleMessage = document.querySelector("#rule-message");
 const ruleRemove = document.querySelector("#rule-remove");
 const ruleCount = document.querySelector("#rule-count");
 const rulesLegend = document.querySelector("#rules-legend");
+const colorInputs = ["critical","warning","good"].map(key => document.getElementById("rule-color-" + key));
+const audienceInputs = Object.fromEntries(familyKeys.map(key => [key, document.getElementById("audience-color-" + key.toLowerCase())]));
+for (const input of [...colorInputs, ...Object.values(audienceInputs)]) {
+  const picker = document.createElement("input");
+  picker.type = "color";
+  picker.className = "color-picker";
+  picker.setAttribute("aria-label", "Escolher cor: " + input.closest("label").textContent.trim());
+  picker.addEventListener("input", () => { input.value = picker.value.toUpperCase(); });
+  const updatePicker = () => { picker.value = validColor(input.value) ? input.value : "#d6dce2"; };
+  input.addEventListener("input", updatePicker);
+  input.addEventListener("sync-picker", updatePicker);
+  input.after(picker);
+  updatePicker();
+}
 const columnsButton = document.querySelector("#metric-columns");
 let favorableFirst = false;
+function audienceStyle(family) {
+  const color = audienceColors[family];
+  return validColor(color) ? ` style="--audience-color:${color}"` : "";
+}
+function audienceLabel(family) {
+  return `<span class="audience-tag"${audienceStyle(family)}>${escape(families[family] || family || "Sem público")}</span>`;
+}
+function campaignIdentity(row, fallback = "") {
+  return `<div class="campaign"><strong>${escape(row.location)}</strong>${audienceLabel(row.family)}<span class="campaign-names">${escape(row.campaignNames.join(" · ") || fallback)}</span></div>`;
+}
 function showFunnelColumns() {
   const publicMode = dashboard?.mode?.startsWith("public-");
+  const activeFamilies = funnelFamily.value ? [funnelFamily.value] : familyKeys;
   Array.from(funnelTable.rows).forEach((row) => {
     if (row.cells.length !== funnelFields.length) return;
     funnelFields.forEach((field, i) => {
       row.cells[i].hidden = (publicMode && financeFields.has(field)) ||
-        (!expandedMetrics && !coreFields.has(field) && !rules[field] && funnelSort.field !== field);
+        (!expandedMetrics && !coreFields.has(field) && !activeFamilies.some(family => rules[family]?.[field]) && funnelSort.field !== field && !(activeOnly.checked && field === "active"));
     });
   });
 }
+function customLevel(level, rule, content) {
+  return `<span class="metric-level level-${level} custom-level" style="--level-color:${rule.colors[level]}" title="${levelNames[level]}">${content}</span>`;
+}
 function syncColorControls() {
   const selected = colorSort.value;
-  const entries = Object.entries(rules);
-  colorSort.replaceChildren(new Option("Sem ordem por cor", ""),
-    ...entries.map(([key]) => new Option(ruleMetrics[key][0], key)));
-  colorSort.value = rules[selected] ? selected : "";
-  colorSort.disabled = !entries.length;
+  const all = familyKeys.flatMap(family => Object.entries(rules[family]).map(([key, rule]) => ({family, key, rule})));
+  const entries = funnelFamily.value ? all.filter(entry => entry.family === funnelFamily.value) : all;
+  const keys = [...new Set(entries.map(entry => entry.key))];
+  colorSort.replaceChildren(new Option("Por indicador", ""),
+    ...keys.map((key) => new Option(ruleMetrics[key][0], key)));
+  colorSort.value = keys.includes(selected) ? selected : "";
+  colorSort.disabled = !keys.length;
   colorDirection.hidden = !colorSort.value;
   colorDirection.textContent = favorableFirst ? "Favorável primeiro" : "Crítico primeiro";
-  ruleCount.textContent = entries.length ? String(entries.length) : "";
+  ruleCount.textContent = all.length ? String(all.length) : "";
   document.querySelector("#color-key").hidden = !entries.length;
-  rulesLegend.innerHTML = entries.length ? entries.map(([key, rule]) => {
+  rulesLegend.innerHTML = all.length ? all.map(({family, key, rule}) => {
     const [label, , format] = ruleMetrics[key];
-    return `<li><strong>${label}</strong><span class="metric-level level-${rule.direction === "low" ? 2 : 0}">&lt; ${format(rule.low)}</span><span class="metric-level level-1">${format(rule.low)} a ${format(rule.high)}</span><span class="metric-level level-${rule.direction === "low" ? 0 : 2}">&gt; ${format(rule.high)}</span></li>`;
-  }).join("") : "<li>Nenhuma regra ativa. Exemplo: CPL abaixo de R$ 10 em verde e acima de R$ 20 em vermelho. São exemplos, não metas sugeridas.</li>";
+    return `<li>${audienceLabel(family)}<strong>${label}</strong>${customLevel(rule.direction === "low" ? 2 : 0, rule, "&lt; " + format(rule.low))}${customLevel(1, rule, format(rule.low) + " a " + format(rule.high))}${customLevel(rule.direction === "low" ? 0 : 2, rule, "&gt; " + format(rule.high))}</li>`;
+  }).join("") : "<li>Nenhuma regra ativa. Valores iguais aos limites ficam na faixa de atenção.</li>";
 }
 function showRuleEditor() {
   const key = ruleMetric.value;
-  const rule = rules[key];
+  const rule = rules[ruleFamily.value][key];
   ruleLow.value = rule ? String(rule.low).replace(".", ",") : "";
   ruleHigh.value = rule ? String(rule.high).replace(".", ",") : "";
   ruleDirection.value = rule?.direction || ruleMetrics[key][1];
+  colorInputs.forEach((input, i) => { input.value = rule?.colors[i] || ""; input.dispatchEvent(new Event("sync-picker")); });
   ruleRemove.disabled = !rule;
   ruleMessage.textContent = "";
 }
 function metricCell(row, key, maxLeads) {
   const text = ruleMetrics[key][2](row[key]);
-  const level = colorLevel(row[key], rules[key]);
-  if (level === null && key === "leads" && Number.isFinite(row.leads) && maxLeads > 0) {
-    const share = Math.min(100, Math.max(0, row.leads / maxLeads * 100)).toFixed(1);
-    return `<td><span class="lead-cell"><span aria-hidden="true" class="lead-bar" style="--lead-size:${share}%"></span><span class="metric-value">${text}</span></span></td>`;
+  const rule = rules[row.family]?.[key];
+  const level = colorLevel(row[key], rule);
+  if (level !== null) {
+    return `<td>${customLevel(level, rule, `<span class="sr-only">${levelNames[level]}: </span><span class="metric-value">${text}</span>`)}</td>`;
   }
-  return level === null ? `<td>${text}</td>` :
-    `<td><span class="metric-level level-${level}" title="${levelNames[level]}"><span class="sr-only">${levelNames[level]}: </span><span class="metric-value">${text}</span></span></td>`;
+  if (key === "leads" && Number.isFinite(row.leads) && maxLeads > 0) {
+    const share = Math.min(100, Math.max(0, row.leads / maxLeads * 100)).toFixed(1);
+    return `<td><span class="lead-cell"${audienceStyle(row.family)}><span aria-hidden="true" class="lead-bar" style="--lead-size:${share}%"></span><span class="metric-value">${text}</span></span></td>`;
+  }
+  return `<td>${text}</td>`;
+}
+function renderAudience(rows = []) {
+  const group = familyKeys.map(key => {
+    const relevant = rows.filter(row => row.family === key);
+    return {key, spend: sumMetric(relevant, "spend"), leads: sumMetric(relevant, "leads"), appointments: sumMetric(relevant, "appointments"), attendances: sumMetric(relevant, "attendances")};
+  });
+  const maxLeads = Math.max(0, ...group.map(item => item.leads ?? 0));
+  const target = document.querySelector("#audience-rows");
+  target.innerHTML = group.map(({key,spend,leads,appointments,attendances}) => {
+    const width = maxLeads && leads !== null ? Math.min(100, Math.max(0, leads / maxLeads * 100)) : 0;
+    const cpl = spend != null && leads > 0 ? spend / leads : null;
+    return `<article class="audience-card"${audienceStyle(key)}>
+      <button type="button" class="audience-filter-button" data-select-family="${key}" aria-label="Ver campanhas de ${families[key]}">${families[key]} <span aria-hidden="true">↗</span></button>
+      <div class="audience-leads"><strong>${count(leads)}</strong><span>leads Meta</span></div>
+      <div class="audience-track" aria-hidden="true"><span style="width:${width.toFixed(1)}%"></span></div>
+      <dl><div><dt>CPL</dt><dd>${cost(cpl)}</dd></div><div><dt>Investimento</dt><dd>${amount(spend)}</dd></div><div><dt>Agendamentos</dt><dd>${count(appointments)}</dd></div><div><dt>Atendimentos</dt><dd>${count(attendances)}</dd></div></dl>
+    </article>`;
+  }).join("");
 }
 function syncFunnelOrder() {
   const field = colorSort.value;
@@ -517,15 +585,22 @@ function syncFunnelOrder() {
 for (const [key, [label]] of Object.entries(ruleMetrics)) ruleMetric.add(new Option(label, key));
 ruleMetric.value = "cpl";
 ruleMetric.addEventListener("change", showRuleEditor);
+ruleFamily.addEventListener("change", showRuleEditor);
 document.querySelector("#rules-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const key = ruleMetric.value;
-  const next = { low: parseThreshold(ruleLow.value), high: parseThreshold(ruleHigh.value), direction: ruleDirection.value };
+  const family = ruleFamily.value;
+  const next = { low: parseThreshold(ruleLow.value), high: parseThreshold(ruleHigh.value), direction: ruleDirection.value,
+    colors: colorInputs.map(input => input.value.trim().toUpperCase()) };
+  if (!next.colors.every(validColor) || new Set(next.colors).size !== 3) {
+    ruleMessage.textContent = "Informe três cores diferentes no formato #RRGGBB.";
+    return;
+  }
   if (!validRule(next)) {
     ruleMessage.textContent = "Use números sem separador de milhar. O limite inferior deve ser menor que o superior.";
     return;
   }
-  rules[key] = next;
+  rules[family][key] = next;
   const persisted = saveRules();
   showRuleEditor();
   syncColorControls();
@@ -533,7 +608,7 @@ document.querySelector("#rules-form").addEventListener("submit", (event) => {
   ruleMessage.textContent = persisted ? "Regra salva neste navegador." : "Regra aplicada, mas este navegador não permitiu salvá-la.";
 });
 ruleRemove.addEventListener("click", () => {
-  delete rules[ruleMetric.value];
+  delete rules[ruleFamily.value][ruleMetric.value];
   const persisted = saveRules();
   showRuleEditor();
   syncColorControls();
@@ -549,6 +624,50 @@ colorDirection.addEventListener("click", () => {
   favorableFirst = !favorableFirst;
   syncColorControls();
   syncFunnelOrder();
+});
+function selectFamily(family) {
+  funnelFamily.value = family;
+  if (family) {
+    ruleFamily.value = family;
+    showRuleEditor();
+  }
+  syncColorControls();
+  syncFunnelOrder();
+}
+funnelFamily.addEventListener("change", () => selectFamily(funnelFamily.value));
+activeOnly.addEventListener("change", () => { if (dashboard) renderRows(); });
+document.querySelector("#audience-rows").addEventListener("click", event => {
+  const button = event.target.closest("[data-select-family]");
+  if (!button) return;
+  search.value = "";
+  selectFamily(button.dataset.selectFamily);
+  funnelFamily.focus();
+  document.querySelector(".funnel-panel").scrollIntoView({block: "start"});
+});
+for (const family of familyKeys) {
+  audienceInputs[family].value = audienceColors[family] || "";
+  audienceInputs[family].dispatchEvent(new Event("sync-picker"));
+}
+document.querySelector("#audience-colors-form").addEventListener("submit", event => {
+  event.preventDefault();
+  const status = document.querySelector("#audience-colors-status");
+  const values = familyKeys.map(key => audienceInputs[key].value.trim().toUpperCase());
+  if (values.some(value => value && !validColor(value))) {
+    status.textContent = "Use #RRGGBB ou deixe em branco para não atribuir cor.";
+    return;
+  }
+  familyKeys.forEach((key, i) => {
+    if (values[i]) audienceColors[key] = values[i];
+    else delete audienceColors[key];
+  });
+  const persisted = saveRules();
+  status.textContent = persisted ? "Cores salvas neste navegador." : "Cores aplicadas nesta sessão.";
+  syncColorControls();
+  if (dashboard) {
+    renderAudience(dashboard.rows);
+    renderRows();
+    renderDailyDetail();
+  }
 });
 columnsButton.addEventListener("click", () => {
   expandedMetrics = !expandedMetrics;
@@ -582,12 +701,13 @@ syncColorControls();
 
 function renderRows() {
   const term = search.value.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
-  const filtered = dashboard.rows.filter((row) => [row.family, row.location, ...row.campaignNames].join(" ").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().includes(term));
-  const rows = colorSort.value ? sortedByColor(filtered, colorSort.value, favorableFirst) : sortedTableRows(filtered, funnelSort.field, funnelSort.descending);
+  const filtered = dashboard.rows.filter((row) => (!funnelFamily.value || row.family === funnelFamily.value) &&
+    (!activeOnly.checked || row.active === true) && normalSearch([row.family, row.location, ...row.campaignNames].join(" ")).includes(term));
+  const rows = colorSort.value ? sortedByColor(filtered, colorSort.value, favorableFirst, funnelFamily.value) : sortedTableRows(filtered, funnelSort.field, funnelSort.descending);
   const maxLeads = rows.reduce((max, row) => Number.isFinite(row.leads) ? Math.max(max, row.leads) : max, 0);
   exportCsv.disabled = refresh.disabled || rows.length === 0;
   rowCount.textContent = `${rows.length} resultado${rows.length === 1 ? "" : "s"}`;
-  tableRows.innerHTML = rows.length ? `${rows.map((row) => `<tr><td><div class="campaign"><strong>${escape(row.family)} · ${escape(row.location)}</strong><span>${escape(row.campaignNames.join(" · ") || (dashboard.mode === "historical" ? "" : "Sem campanha Meta no período"))}</span></div></td><td><span class="badge ${row.active ? "active" : "paused"}">${row.active == null ? "—" : row.active ? "Ativa" : "Rodou no mês"}</span></td>${metricCell(row, "spend")}${metricCell(row, "leads", maxLeads)}${metricCell(row, "leadShare")}${metricCell(row, "cpl")}${metricCell(row, "linkClicks")}${metricCell(row, "cpc")}${metricCell(row, "ctr")}${metricCell(row, "cpm")}${metricCell(row, "leadRate")}${metricCell(row, "appointments")}${metricCell(row, "attendances")}${metricCell(row, "leadToAttendanceRate")}<td>${count(row.sales)}</td><td>${amount(row.revenue)}</td><td>${row.roas === null ? "—" : `${row.roas.toFixed(2)}x`}</td></tr>`).join("")}${monthlyTotalRow(rows)}` : `<tr><td colspan="17">Nenhum resultado para esta busca.</td></tr>`;
+  tableRows.innerHTML = rows.length ? `${rows.map((row) => `<tr><td>${campaignIdentity(row, dashboard.mode === "historical" ? "" : "Sem campanha Meta no período")}</td><td><span class="badge ${row.active ? "active" : "paused"}">${row.active == null || !row.campaignNames.length ? "—" : row.active ? "Ativa" : "Sem campanha ativa"}</span></td>${metricCell(row, "spend")}${metricCell(row, "leads", maxLeads)}${metricCell(row, "leadShare")}${metricCell(row, "cpl")}${metricCell(row, "linkClicks")}${metricCell(row, "cpc")}${metricCell(row, "ctr")}${metricCell(row, "cpm")}${metricCell(row, "leadRate")}${metricCell(row, "appointments")}${metricCell(row, "attendances")}${metricCell(row, "leadToAttendanceRate")}<td>${count(row.sales)}</td><td>${amount(row.revenue)}</td><td>${row.roas === null ? "—" : `${row.roas.toFixed(2)}x`}</td></tr>`).join("")}${monthlyTotalRow(rows)}` : `<tr><td colspan="17">Nenhum resultado para esta busca.</td></tr>`;
   showFunnelColumns();
 }
 
@@ -643,12 +763,15 @@ async function load() {
         leadShare: ratioPercent(row.leads, data.totals.leads)
       }))
     };
+    activeOnly.disabled = ["historical", "snapshot", "demo"].includes(dashboard.mode);
+    if (activeOnly.disabled) activeOnly.checked = false;
     loadedMonth = month;
     trendMonth = "";
     if (activeView === "trends") showView("trends");
     document.querySelector("#view-daily").classList.toggle("public-daily", Boolean(dashboard.mode?.startsWith("public-")));
     summaryPeriod.textContent = dashboard.scope || selectedPeriod.textContent;
     renderCards(dashboard.totals);
+    renderAudience(dashboard.rows);
     renderDaily();
     renderCampaignSummary(dashboard);
     renderShare();
@@ -679,7 +802,7 @@ async function load() {
     dashboard = undefined;
     renderShare("Participação indisponível.");
     summaryRows.innerHTML = '<tr><td colspan="2">Dados indisponíveis.</td></tr>';
-    cards.innerHTML = ""; tableRows.innerHTML = ""; rowCount.textContent = "";
+    cards.innerHTML = ""; document.querySelector("#audience-rows").replaceChildren(); tableRows.innerHTML = ""; rowCount.textContent = "";
     notice.className = "notice error";
     notice.textContent = "Não foi possível carregar este período agora. Tente atualizar os dados.";
     updated.textContent = "";
