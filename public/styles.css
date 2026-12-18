@@ -473,3 +473,5 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 .lead-bar { display:inline-block; width:35px; height:5px; border-radius:9px; background:#e8f2f2; overflow:hidden; }
 .lead-bar::before { display:block; content:""; width:var(--lead-size); height:100%; background:#57a19e; border-radius:9px; }
 @media (max-width:620px) { .lead-bar { width:21px; } }
+
+.timeline-header p { text-transform:none; }
