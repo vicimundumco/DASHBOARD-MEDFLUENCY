@@ -248,18 +248,35 @@ function integratedDaily(dailyData, sales, appointments, month) {
   };
 }
 
-async function integratedDashboard(month) {
-  const [meta, sales, appointments, dailyData] = await Promise.all([
-    metaCampaigns(month), salesRows(month), appointmentRows(month), metaDaily(month)
+async function integratedDashboard(month, range = "month") {
+  const { since, until } = rangeBounds(month, range);
+  const inRange = (date) => Boolean(date && date >= since && date <= until);
+  const [meta, salesSource, appointmentSource, dailyData] = await Promise.all([
+    metaCampaigns(month, range),
+    process.env.SALES_SHEET_ID
+      ? salesRows(month).then((data) => ({ data, available: true }), () => ({ data: [], available: false }))
+      : Promise.resolve({ data: [], available: false }),
+    appointmentRows(month),
+    metaDaily(month, range)
   ]);
+  const sales = salesSource.data.filter((entry) => inRange(isoSalesDate(entry.date)));
+  const appointments = appointmentSource.filter((entry) => inRange(month + "-" + entry.day.split("/")[0]));
   const rows = mergeData(meta, sales, appointments);
   const daily = integratedDaily(dailyData, sales, appointments, month);
+  const summary = totals(rows);
+  if (!salesSource.available) {
+    for (const entry of [summary, ...rows, ...daily.daily, ...daily.details]) {
+      entry.sales = null;
+      entry.revenue = null;
+      entry.roas = null;
+    }
+  }
   return {
-    month, mode: "integrated", generatedAt: new Date().toISOString(), totals: totals(rows), rows,
-    daily: daily.daily, dailyDetails: daily.details,
+    month, scope: rangeScope(month, range), range, mode: salesSource.available ? "integrated" : "appointments-live",
+    generatedAt: new Date().toISOString(), totals: summary, rows, daily: daily.daily, dailyDetails: daily.details,
     sources: {
       metaAccounts: (process.env.META_AD_ACCOUNT_IDS || "").split(",").filter(Boolean),
-      salesSheet: "LEADS VENDAS",
+      salesSheet: salesSource.available ? "LEADS VENDAS" : null,
       appointmentSheet: "Agendamentos mensais"
     }
   };
@@ -517,10 +534,10 @@ export default async function handler(request, response) {
     if (snapshot) return response.status(200).json(snapshot);
     if (process.env.DASHBOARD_MODE === "demo") return response.status(200).json(demoDashboard(month));
     const isProtectedPreview = process.env.VERCEL_ENV === "preview" && process.env.DASHBOARD_SHEETS_PREVIEW === "1";
-    const sheetsConfigured = Boolean(process.env.GOOGLE_SERVICE_ACCOUNT_JSON && process.env.SALES_SHEET_ID && appointmentSheetId(month));
+    const sheetsConfigured = Boolean(process.env.GOOGLE_SERVICE_ACCOUNT_JSON && appointmentSheetId(month));
     if (isProtectedPreview && sheetsConfigured) {
       response.setHeader("Cache-Control", "private, no-store");
-      return response.status(200).json(await integratedDashboard(month));
+      return response.status(200).json(await integratedDashboard(month, range));
     }
     return response.status(200).json(await metaLiveDashboard(month, range));
   } catch (error) {
