@@ -203,7 +203,7 @@ function integratedDaily(dailyData, sales, appointments, month) {
   const ensure = (date, identity) => {
     const mapKey = `${date}|${identity.key}`;
     if (!details.has(mapKey)) details.set(mapKey, {
-      date, ...identity, campaignNames: [], accounts: [], active: false,
+      date, key: identity.key, family: identity.family, location: identity.location, campaignNames: [], accounts: [], active: false,
       spend: 0, leads: 0, linkClicks: 0, impressions: 0, reach: 0,
       appointments: 0, attendances: 0, sales: 0, revenue: 0
     });
@@ -239,7 +239,7 @@ function integratedDaily(dailyData, sales, appointments, month) {
   const daily = new Map();
   detailRows.forEach((row) => {
     const item = daily.get(row.date) || { date: row.date, spend: 0, leads: 0, linkClicks: 0, impressions: 0, reach: 0 };
-    ["spend", "leads", "linkClicks", "impressions", "reach"].forEach((metric) => { item[metric] += row[metric] || 0; });
+    ["spend","leads","linkClicks","impressions","reach","appointments","attendances","sales","revenue"].forEach((metric) => { item[metric] = (item[metric] || 0) + (row[metric] || 0); });
     daily.set(row.date, item);
   });
   return {
@@ -259,8 +259,8 @@ async function integratedDashboard(month) {
     daily: daily.daily, dailyDetails: daily.details,
     sources: {
       metaAccounts: (process.env.META_AD_ACCOUNT_IDS || "").split(",").filter(Boolean),
-      salesSheet: process.env.SALES_SHEET_ID,
-      appointmentSheet: appointmentSheetId(month)
+      salesSheet: "LEADS VENDAS",
+      appointmentSheet: "Agendamentos mensais"
     }
   };
 }
@@ -329,26 +329,89 @@ async function salesRows(month) {
 }
 
 function appointmentSheetId(month) {
-  const key = `APPOINTMENT_SHEET_ID_${month.replace("-", "_")}`;
-  return process.env[key] || process.env.APPOINTMENT_SHEET_ID || "";
+  const key = "APPOINTMENT_SHEET_ID_" + month.replace("-", "_");
+  const explicitId = process.env[key]?.trim();
+  if (explicitId) return explicitId;
+  if (process.env.APPOINTMENT_SHEET_IDS_JSON) {
+    let ids;
+    try { ids = JSON.parse(process.env.APPOINTMENT_SHEET_IDS_JSON); }
+    catch { throw new Error("APPOINTMENT_SHEET_IDS_JSON não é um JSON válido."); }
+    if (!ids || typeof ids !== "object" || Array.isArray(ids)) {
+      throw new Error("APPOINTMENT_SHEET_IDS_JSON precisa mapear YYYY-MM para IDs de planilha.");
+    }
+    return Object.hasOwn(ids, month) && typeof ids[month] === "string" ? ids[month].trim() : "";
+  }
+  return process.env.APPOINTMENT_SHEET_ID?.trim() || "";
+}
+
+function appointmentTabsForMonth(sheets, month) {
+  const [year, monthNumber] = month.split("-").map(Number);
+  const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+  const byDay = new Map();
+  for (const { properties: { title, hidden } } of sheets) {
+    if (hidden) continue;
+    const match = /^(\d{2})\/(\d{2})(?:\/(\d{4}|\d{2}))?$/.exec(title.trim());
+    if (!match) continue;
+    const [, dayText, monthText, yearText] = match;
+    const day = Number(dayText);
+    if (Number(monthText) !== monthNumber || day < 1 || day > lastDay) continue;
+    if (yearText && yearText !== String(year) && yearText !== String(year).slice(-2)) continue;
+    const prior = byDay.get(day);
+    if (!prior || (!prior.explicitYear && yearText)) {
+      byDay.set(day, { title, day: dayText + "/" + monthText, explicitYear: Boolean(yearText) });
+    }
+  }
+  return [...byDay.entries()].sort(([a], [b]) => a - b).map(([, value]) => value);
+}
+
+function readAppointmentTab(rows, tab, rules) {
+  const headerIndex = rows.slice(0, 12).findIndex((row) => {
+    const keys = row.map(normal);
+    return keys.includes("NOME") && keys.includes("CAMPANHA") && keys.includes("TELEFONE");
+  });
+  if (headerIndex < 0) {
+    if (rows.some((row) => row.filter((cell) => String(cell ?? "").trim()).length >= 3)) {
+      throw new Error("Cabeçalho de agendamento não reconhecido na aba " + tab.title + ".");
+    }
+    return { entries: [], statusAvailable: true };
+  }
+  const keys = rows[headerIndex].map(normal);
+  const col = (...labels) => labels.map((label) => keys.indexOf(label)).find((index) => index >= 0) ?? -1;
+  const indices = {
+    sdr: col("SDR"), name: col("NOME"), phone: col("TELEFONE"), profession: col("PROFISSAO"),
+    segment: col("ATUACAO", "SEGMENTO", "PUBLICO"), campaign: col("CAMPANHA"), status: col("STATUS"),
+    value: col("VALOR VENDA BRUTO", "VALOR BRUTO", "VALOR DA VENDA")
+  };
+  const statusAvailable = indices.status >= 0;
+  const read = (row, key) => row[indices[key]] ?? "";
+  const entries = rows.slice(headerIndex + 1).filter((row) =>
+    String(read(row, "name")).trim() && String(read(row, "campaign")).trim() &&
+    normal(read(row, "name")) !== "NOME"
+  ).map((row) => {
+    const [sdr, name, phone, profession, segment, campaign, status, value] =
+      ["sdr", "name", "phone", "profession", "segment", "campaign", "status", "value"].map((key) => read(row, key));
+    const identity = campaignIdentity(campaign);
+    const leadKey = normal(phone || name) || identity.key + "|" + normal(name);
+    return { day: tab.day, sdr, name, phone, profession, segment, campaign, status,
+      value: asNumber(value), leadKey, appointment: statusAvailable && statusMatches(status, rules.appointment),
+      attendance: statusAvailable && statusMatches(status, rules.attendance), ...identity };
+  });
+  return { entries, statusAvailable };
 }
 
 async function appointmentRows(month) {
   const sheetId = appointmentSheetId(month);
-  if (!sheetId) throw new Error(`Não existe planilha de agendamento configurada para ${month}.`);
-  const metadata = await googleSheetsGet(`spreadsheets/${sheetId}?fields=sheets.properties`);
-  const tabs = metadata.sheets.map((sheet) => sheet.properties.title).filter((title) => /^\d{2}\/\d{2}$/.test(title));
-  const batches = await Promise.all(tabs.map((tab) => values(sheetId, `'${tab}'!A5:R1000`)));
-  const rules = statusRules();
-  return batches.flatMap((rows, index) => rows.slice(1).filter((row) => row[2] && row[6]).map((row) => {
-    const status = row[8] || "";
-    const identity = campaignIdentity(row[6]);
-    const leadKey = normal(row[3] || row[2]) || `${identity.key}|${normal(row[2])}`;
-    return {
-      day: tabs[index], sdr: row[1], name: row[2], phone: row[3], profession: row[4], segment: row[5], campaign: row[6], status,
-      value: asNumber(row[17]), leadKey, appointment: statusMatches(status, rules.appointment), attendance: statusMatches(status, rules.attendance), ...identity
-    };
-  }));
+  if (!sheetId) throw new Error("Planilha mensal não configurada.");
+  const meta = await googleSheetsGet("spreadsheets/" + sheetId + "?fields=sheets.properties(title,hidden)");
+  const tabs = appointmentTabsForMonth(meta.sheets || [], month);
+  if (!tabs.length) throw new Error("A planilha não tem abas diárias do mês solicitado.");
+  const params = new URLSearchParams({ majorDimension: "ROWS" });
+  for (const tab of tabs) params.append("ranges", "'" + tab.title.replace(/'/g, "''") + "'!A1:R1000");
+  const batch = await googleSheetsGet("spreadsheets/" + sheetId + "/values:batchGet?" + params);
+  if (batch.valueRanges?.length !== tabs.length) throw new Error("O Google não retornou todas as abas mensais.");
+  const results = batch.valueRanges.map((range, i) => readAppointmentTab(range.values || [], tabs[i], statusRules()));
+  if (results.some((result) => !result.statusAvailable)) throw new Error("Há aba mensal sem coluna Status. Os dados não foram contabilizados.");
+  return results.flatMap((result) => result.entries);
 }
 
 function emptyRecord(key, family, location) {
@@ -453,10 +516,13 @@ export default async function handler(request, response) {
     const snapshot = snapshotDashboard(month);
     if (snapshot) return response.status(200).json(snapshot);
     if (process.env.DASHBOARD_MODE === "demo") return response.status(200).json(demoDashboard(month));
+    const isProtectedPreview = process.env.VERCEL_ENV === "preview" && process.env.DASHBOARD_SHEETS_PREVIEW === "1";
     const sheetsConfigured = Boolean(process.env.GOOGLE_SERVICE_ACCOUNT_JSON && process.env.SALES_SHEET_ID && appointmentSheetId(month));
-    if (sheetsConfigured) return response.status(200).json(await integratedDashboard(month));
-    if (process.env.DASHBOARD_MODE === "meta-live") return response.status(200).json(await metaLiveDashboard(month, range));
-    return response.status(200).json(await integratedDashboard(month));
+    if (isProtectedPreview && sheetsConfigured) {
+      response.setHeader("Cache-Control", "private, no-store");
+      return response.status(200).json(await integratedDashboard(month));
+    }
+    return response.status(200).json(await metaLiveDashboard(month, range));
   } catch (error) {
     return response.status(500).json({ error: error.message, setup: true });
   }
