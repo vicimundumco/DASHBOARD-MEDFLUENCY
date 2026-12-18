@@ -428,6 +428,8 @@ async function load({ initializeTrend = false } = {}) {
         ? "Histórico de agendamentos e atendimentos. Os demais indicadores estão indisponíveis neste mês."
       : dashboard.mode === "snapshot"
         ? `Snapshot fechado: ${dashboard.scope}. Meta, vendas, agendamentos e atendimentos consolidados.`
+      : dashboard.mode === "appointments-live"
+        ? "Meta Ads, agendamentos e atendimentos. Vendas e faturamento indisponíveis."
       : dashboard.mode === "meta-live"
         ? "Meta Ads ao vivo · " + (dashboard.scope || selectedPeriod.textContent) + ". Vendas, faturamento, agendamentos e atendimentos serão ativados na próxima conexão."
         : `Dados consolidados para ${month}. CA01 e CA02 estão incluídas.`;
