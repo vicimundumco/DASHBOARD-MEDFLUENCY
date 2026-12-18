@@ -433,7 +433,6 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 .funnel-scroll .campaign span { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
 .funnel-scroll .campaign strong { font-size:.84rem; }
 .funnel-scroll th { background:#f3f6f9; }
-.public-daily .daily-detail-panel :is(th,td):nth-child(n+11) { display:none; }
 .daily-bar span { background:#8bbdba; }
 .daily-bar[aria-pressed="true"] span { background:var(--brand-dark); box-shadow:none; }
 .dashboard-visuals { gap:14px; }
@@ -527,3 +526,7 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 .funnel-filters .status-filter { display:flex; align-items:center; gap:6px; min-height:36px; color:var(--ink); }
 .funnel-filters .status-filter input { min-height:0; margin:0; accent-color:var(--brand); }
 .funnel-filters .status-filter:has(:disabled) { opacity:.6; }
+
+.text-button { appearance:none; border:0; background:none; padding:0; font:inherit; color:var(--brand-dark); font-weight:650; text-decoration:underline; cursor:pointer; }
+.daily-detail-panel .panel-header .controls { align-items:end; }
+.daily-detail-panel .daily-detail-note { line-height:1.55; }
