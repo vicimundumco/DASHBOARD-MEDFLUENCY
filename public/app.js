@@ -36,6 +36,9 @@ let selectedDailyDate = "";
 const sortField = document.querySelector("#sort-field");
 const sortDirection = document.querySelector("#sort-direction");
 let descending = true;
+const dailyTableSort = { field: "", descending: false };
+const detailTableSort = { field: "", descending: false };
+const sortCollator = new Intl.Collator("pt-BR", { numeric: true, sensitivity: "base" });
 const exportCsv = document.querySelector("#export-csv");
 const funnelTable = document.querySelector("#funnel-table");
 const shareMetric = document.querySelector("#share-metric");
@@ -215,10 +218,10 @@ function renderDailyDetail() {
   const window = selectedDailyWindow();
   const family = dailyFamily.value;
   const term = normalSearch(dailySearch.value);
-  const rows = aggregateDailyDetails((dashboard?.dailyDetails || []).filter((row) => window.dates.includes(row.date)))
+  const filtered = aggregateDailyDetails((dashboard?.dailyDetails || []).filter((row) => window.dates.includes(row.date)))
     .filter((row) => !family || row.family === family)
-    .filter((row) => normalSearch([row.family, row.location, ...row.campaignNames].join(" ")).includes(term))
-    .sort((a, b) => b.spend - a.spend);
+    .filter((row) => normalSearch([row.family, row.location, ...row.campaignNames].join(" ")).includes(term));
+  const rows = sortedTableRows(filtered, detailTableSort.field || "spend", detailTableSort.field ? detailTableSort.descending : true);
   const isDay = window.start === window.end;
   dailyPeriodSummary.textContent = dailyRangeLabel(window);
   dailyDetailNoteText.textContent = "Métricas de Meta Ads por localidade que teve entrega " + (isDay ? "no dia." : "no período.");
@@ -245,7 +248,8 @@ function renderDaily() {
   dailyPeriod.textContent = days.length
     ? scope + " · Selecione uma barra para abrir as localidades do dia"
     : scope + " · Dados diários indisponíveis para este período";
-  dailyRows.innerHTML = days.length ? days.map((row) => {
+  const tableDays = sortedTableRows(days, dailyTableSort.field, dailyTableSort.descending);
+  dailyRows.innerHTML = tableDays.length ? tableDays.map((row) => {
     const date = new Date(`${row.date}T12:00:00`).toLocaleDateString("pt-BR");
     return `<tr><td>${date}</td><td>${amount(row.spend)}</td><td>${count(row.leads)}</td><td>${amount(row.cpl)}</td><td>${count(row.linkClicks)}</td><td>${amount(row.cpc)}</td><td>${percent(row.ctr)}</td><td>${amount(row.cpm)}</td><td>${percent(row.leadRate)}</td></tr>`;
   }).join("") : '<tr><td colspan="9">Sem dados diários para este mês.</td></tr>';
@@ -340,22 +344,54 @@ function renderCampaignSummary({ rows, totals }) {
     : '<tr><td colspan="2">Sem campanhas no período.</td></tr>';
 }
 
+function nextColumnSort(field, current, descending) {
+  return field === current ? !descending : false;
+}
+
+function sortedTableRows(rows, field, descending) {
+  if (!field) return rows;
+  return [...rows].sort((first, second) => {
+    const a = first[field];
+    const b = second[field];
+    const missing = (v) => v == null || (typeof v === "number" && !Number.isFinite(v));
+    if (missing(a)) return missing(b) ? 0 : 1;
+    if (missing(b)) return -1;
+    const comparison = field === "family"
+      ? sortCollator.compare(a, b) || sortCollator.compare(first.location, second.location)
+      : typeof a === "string" && typeof b === "string"
+        ? sortCollator.compare(a, b)
+        : Number(a) - Number(b);
+    return descending ? -comparison : comparison;
+  });
+}
+
+function bindColumnSort(table, fields, select) {
+  const cells = Array.from(table.tHead.rows[0].cells);
+  if (cells.length !== fields.length) return () => {};
+  cells.forEach((cell, i) => {
+    if (!fields[i]) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "table-sort-header";
+    button.textContent = cell.textContent.trim();
+    button.title = "Clique para ordenar";
+    button.addEventListener("click", () => select(fields[i]));
+    cell.scope = "col";
+    cell.replaceChildren(button);
+  });
+
+  return (field, descending) => {
+    cells.forEach((cell, i) => {
+      if (fields[i] && field === fields[i]) cell.setAttribute("aria-sort", descending ? "descending" : "ascending");
+      else cell.removeAttribute("aria-sort");
+    });
+  };
+}
+
 function renderRows() {
   const term = search.value.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
-  const rows = dashboard.rows.filter((row) => [row.family, row.location, ...row.campaignNames].join(" ").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().includes(term));
-  const field = sortField.value;
-  if (field) {
-    rows.sort((first, second) => {
-      const a = first[field];
-      const b = second[field];
-      if (a == null) return b == null ? 0 : 1;
-      if (b == null) return -1;
-      const comparison = field === "family"
-        ? a.localeCompare(b, "pt-BR") || first.location.localeCompare(second.location, "pt-BR")
-        : Number(a) - Number(b);
-      return descending ? -comparison : comparison;
-    });
-  }
+  const filtered = dashboard.rows.filter((row) => [row.family, row.location, ...row.campaignNames].join(" ").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().includes(term));
+  const rows = sortedTableRows(filtered, sortField.value, descending);
   exportCsv.disabled = refresh.disabled || rows.length === 0;
   rowCount.textContent = `${rows.length} resultado${rows.length === 1 ? "" : "s"}`;
   tableRows.innerHTML = rows.length ? `${rows.map((row) => `<tr><td><div class="campaign"><strong>${escape(row.family)} · ${escape(row.location)}</strong><span>${escape(row.campaignNames.join(" · ") || (dashboard.mode === "historical" ? "" : "Sem campanha Meta no período"))}</span></div></td><td><span class="badge ${row.active ? "active" : "paused"}">${row.active == null ? "—" : row.active ? "Ativa" : "Rodou no mês"}</span></td><td>${amount(row.spend)}</td><td>${count(row.leads)}</td><td>${percent(row.leadShare)}</td><td>${amount(row.cpl)}</td><td>${count(row.linkClicks)}</td><td>${amount(row.cpc)}</td><td>${percent(row.ctr)}</td><td>${amount(row.cpm)}</td><td>${percent(row.leadRate)}</td><td>${count(row.appointments)}</td><td>${count(row.attendances)}</td><td>${percent(row.leadToAttendanceRate)}</td><td>${count(row.sales)}</td><td>${amount(row.revenue)}</td><td>${row.roas === null ? "—" : `${row.roas.toFixed(2)}x`}</td></tr>`).join("")}${monthlyTotalRow(rows)}` : `<tr><td colspan="17">Nenhum resultado para esta busca.</td></tr>`;
@@ -460,14 +496,44 @@ async function load({ initializeTrend = false } = {}) {
 }
 
 search.addEventListener("input", () => dashboard && renderRows());
-sortField.addEventListener("change", () => {
+const updateFunnelHeaders = bindColumnSort(funnelTable, [
+  "family", "active", "spend", "leads", "leadShare", "cpl", "linkClicks", "cpc", "ctr", "cpm",
+  "leadRate", "appointments", "attendances", "leadToAttendanceRate", "sales", "revenue", "roas"
+], (field) => {
+  descending = nextColumnSort(field, sortField.value, descending);
+  sortField.value = field;
+  syncFunnelOrder();
+});
+const updateDailyHeaders = bindColumnSort(dailyRows.closest("table"), [
+  "date", "spend", "leads", "cpl", "linkClicks", "cpc", "ctr", "cpm", "leadRate"
+], (field) => {
+  dailyTableSort.descending = nextColumnSort(field, dailyTableSort.field, dailyTableSort.descending);
+  dailyTableSort.field = field;
+  updateDailyHeaders(field, dailyTableSort.descending);
+  if (dashboard) renderDaily();
+});
+const updateDetailHeaders = bindColumnSort(dailyDetailRows.closest("table"), [
+  "family", null, "spend", "leads", "cpl", "linkClicks", "cpc", "ctr", "cpm", "leadRate",
+  "appointments", "attendances", "sales", "revenue", "roas"
+], (field) => {
+  detailTableSort.descending = nextColumnSort(field, detailTableSort.field, detailTableSort.descending);
+  detailTableSort.field = field;
+  updateDetailHeaders(field, detailTableSort.descending);
+  if (dashboard) renderDailyDetail();
+});
+function syncFunnelOrder() {
   sortDirection.disabled = !sortField.value;
+  sortDirection.textContent = descending ? "Decrescente" : "Crescente";
+  updateFunnelHeaders(sortField.value, descending);
   if (dashboard) renderRows();
+}
+sortField.addEventListener("change", () => {
+  if (sortField.value) descending = false;
+  syncFunnelOrder();
 });
 sortDirection.addEventListener("click", () => {
   descending = !descending;
-  sortDirection.textContent = descending ? "Decrescente" : "Crescente";
-  if (dashboard) renderRows();
+  syncFunnelOrder();
 });
 previousYear.addEventListener("click", () => {
   year -= 1;
