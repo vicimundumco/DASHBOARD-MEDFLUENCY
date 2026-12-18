@@ -41,6 +41,9 @@ let loadedMonth = "";
 const viewButtons = [...document.querySelectorAll("[data-view]")];
 const dailyTableSort = { field: "", descending: false };
 const detailTableSort = { field: "", descending: false };
+const dailyColorSort = document.querySelector("#daily-color-sort");
+const dailyColorDirection = document.querySelector("#daily-color-direction");
+let dailyFavorableFirst = false;
 const sortCollator = new Intl.Collator("pt-BR", { numeric: true, sensitivity: "base" });
 const exportCsv = document.querySelector("#export-csv");
 const funnelTable = document.querySelector("#funnel-table");
@@ -139,7 +142,7 @@ function monthlyTotalRow(rows) {
 
 function dailyTotalRow(rows, scope = "do dia") {
   const totals = totalsForRows(rows);
-  return `<tr class="total-row"><td>${totalIdentity(rows, scope)}</td><td>—</td><td>${amount(totals.spend)}</td><td>${count(totals.leads)}</td><td>${cost(totals.cpl)}</td><td>${count(totals.linkClicks)}</td><td>${cost(totals.cpc)}</td><td>${percent(totals.ctr)}</td><td>${cost(totals.cpm)}</td><td>${percent(totals.leadRate)}</td><td>${count(totals.appointments)}</td><td>${count(totals.attendances)}</td><td>${count(totals.sales)}</td><td>${amount(totals.revenue)}</td><td>${totals.roas == null ? "—" : `${totals.roas.toFixed(2)}x`}</td></tr>`;
+  return `<tr class="total-row"><td>${totalIdentity(rows, scope)}</td><td>—</td><td>${amount(totals.spend)}</td><td>${count(totals.leads)}</td><td>—</td><td>${cost(totals.cpl)}</td><td>${count(totals.linkClicks)}</td><td>${cost(totals.cpc)}</td><td>${percent(totals.ctr)}</td><td>${cost(totals.cpm)}</td><td>${percent(totals.leadRate)}</td><td>${count(totals.appointments)}</td><td>${count(totals.attendances)}</td><td>${percent(totals.leadToAttendanceRate)}</td><td>${count(totals.sales)}</td><td>${amount(totals.revenue)}</td><td>${totals.roas == null ? "—" : `${totals.roas.toFixed(2)}x`}</td></tr>`;
 }
 function renderCards(totals) {
   const roas = totals.spend && totals.revenue != null ? totals.revenue / totals.spend : null;
@@ -229,21 +232,56 @@ function dailyRangeLabel(window) {
   return (actualDays < window.range ? "Até " : "Últimos ") + window.range + " dias · " + dates;
 }
 
+
+const dailyDetailFields = [
+  "family", null, "spend", "leads", "leadShare", "cpl", "linkClicks", "cpc", "ctr", "cpm", "leadRate",
+  "appointments", "attendances", "leadToAttendanceRate", "sales", "revenue", "roas"
+];
+function syncDailyRuleControls(family) {
+  const activeFamilies = family ? [family] : familyKeys;
+  const keys = [...new Set(activeFamilies.flatMap(key => Object.keys(rules[key] || {})))];
+  const selected = dailyColorSort.value;
+  dailyColorSort.replaceChildren(new Option("Por indicador", ""),
+    ...keys.map(key => new Option(ruleMetrics[key][0], key)));
+  dailyColorSort.value = keys.includes(selected) ? selected : "";
+  document.querySelector("#daily-color-order").hidden = !keys.length;
+  dailyColorDirection.hidden = !dailyColorSort.value;
+  dailyColorDirection.textContent = dailyFavorableFirst ? "Favorável primeiro" : "Crítico primeiro";
+  return keys;
+}
+
 function renderDailyDetail() {
   const window = selectedDailyWindow();
   const family = dailyFamily.value;
+  const ruleKeys = syncDailyRuleControls(family);
   const term = normalSearch(dailySearch.value);
-  const filtered = aggregateDailyDetails((dashboard?.dailyDetails || []).filter((row) => window.dates.includes(row.date)))
+  const dates = new Set(window.dates);
+  const source = aggregateDailyDetails((dashboard?.dailyDetails || []).filter(row => dates.has(row.date)));
+  const dayLeads = sumMetric(source, "leads");
+  const filtered = source
     .filter((row) => !family || row.family === family)
-    .filter((row) => normalSearch([row.family, row.location, ...row.campaignNames].join(" ")).includes(term));
-  const rows = sortedTableRows(filtered, detailTableSort.field || "spend", detailTableSort.field ? detailTableSort.descending : true);
+    .filter((row) => normalSearch([row.family, row.location, ...row.campaignNames].join(" ")).includes(term))
+    .map(row => ({...row, leadShare: ratioPercent(row.leads, dayLeads), leadToAttendanceRate: ratioPercent(row.attendances, row.leads)}));
+  const rows = dailyColorSort.value
+    ? sortedByColor(filtered, dailyColorSort.value, dailyFavorableFirst, family)
+    : sortedTableRows(filtered, detailTableSort.field || "spend", detailTableSort.field ? detailTableSort.descending : true);
+  updateDetailHeaders(dailyColorSort.value || detailTableSort.field, dailyColorSort.value ? dailyFavorableFirst : detailTableSort.descending, Boolean(dailyColorSort.value));
   const isDay = window.start === window.end;
   dailyPeriodSummary.textContent = dailyRangeLabel(window);
-  dailyDetailNoteText.textContent = "Métricas de Meta Ads por localidade que teve entrega " + (isDay ? "no dia." : "no período.");
+  dailyDetailNoteText.textContent = "Localidades com entrega " + (isDay ? "no dia." : "no período.");
   dailyDetailPeriod.textContent = window.start && window.end
     ? dailyRangeLabel(window) + " · " + rows.length + " localidade" + (rows.length === 1 ? "" : "s") + " com entrega"
     : "Sem dados para este período.";
-  dailyDetailRows.innerHTML = rows.length ? `${rows.map((row) => `<tr><td>${campaignIdentity(row)}</td><td><span class="badge active">${isDay ? "Rodou no dia" : "Rodou no período"}</span></td><td>${amount(row.spend)}</td><td>${count(row.leads)}</td><td>${cost(row.cpl)}</td><td>${count(row.linkClicks)}</td><td>${cost(row.cpc)}</td><td>${percent(row.ctr)}</td><td>${cost(row.cpm)}</td><td>${percent(row.leadRate)}</td><td>${count(row.appointments)}</td><td>${count(row.attendances)}</td><td>${count(row.sales)}</td><td>${amount(row.revenue)}</td><td>${row.roas == null ? "—" : `${row.roas.toFixed(2)}x`}</td></tr>`).join("")}${dailyTotalRow(rows, isDay ? "do dia" : "do período")}` : '<tr><td colspan="15">Nenhuma localidade com entrega para este filtro.</td></tr>';
+  dailyDetailRows.innerHTML = rows.length ? `${rows.map((row) => `<tr><td>${campaignIdentity(row)}</td><td><span class="badge active">${isDay ? "Rodou no dia" : "Rodou no período"}</span></td>${dailyDetailFields.slice(2,14).map(key => metricCell(row,key)).join("")}<td>${count(row.sales)}</td><td>${amount(row.revenue)}</td><td>${row.roas == null ? "—" : `${row.roas.toFixed(2)}x`}</td></tr>`).join("")}${dailyTotalRow(rows, isDay ? "do dia" : "do período")}` : '<tr><td colspan="17">Nenhuma localidade com entrega para este filtro.</td></tr>';
+  const publicMode = dashboard?.mode?.startsWith("public-");
+  const scopedFields = new Set(["leadShare", "leadToAttendanceRate", ...(publicMode ? ["appointments","attendances"] : [])]);
+  const table = dailyDetailRows.closest("table");
+  for (const row of table.rows) {
+    if (row.cells.length !== dailyDetailFields.length) continue;
+    dailyDetailFields.forEach((field, i) => {
+      row.cells[i].hidden = (publicMode && financeFields.has(field)) || (scopedFields.has(field) && !ruleKeys.includes(field));
+    });
+  }
 }
 
 function normalSearch(value = "") {
@@ -605,6 +643,7 @@ document.querySelector("#rules-form").addEventListener("submit", (event) => {
   showRuleEditor();
   syncColorControls();
   syncFunnelOrder();
+  if (dashboard && activeView === "daily") renderDailyDetail();
   ruleMessage.textContent = persisted ? "Regra salva neste navegador." : "Regra aplicada, mas este navegador não permitiu salvá-la.";
 });
 ruleRemove.addEventListener("click", () => {
@@ -613,6 +652,7 @@ ruleRemove.addEventListener("click", () => {
   showRuleEditor();
   syncColorControls();
   syncFunnelOrder();
+  if (dashboard && activeView === "daily") renderDailyDetail();
   ruleMessage.textContent = persisted ? "Regra removida." : "Regra removida nesta sessão.";
 });
 colorSort.addEventListener("change", () => {
@@ -682,6 +722,7 @@ function showView(view) {
     button.setAttribute("aria-pressed", String(active));
     document.getElementById(button.getAttribute("aria-controls")).hidden = !active;
   });
+  if (view === "daily" && dashboard) renderDailyDetail();
   if (view === "trends" && loadedMonth === selectedMonth && trendMonth !== selectedMonth && dashboard) {
     trendMonth = selectedMonth;
     const month = selectedMonth;
@@ -830,13 +871,10 @@ const updateDailyHeaders = bindColumnSort(dailyRows.closest("table"), [
   updateDailyHeaders(field, dailyTableSort.descending);
   if (dashboard) renderDaily();
 });
-const updateDetailHeaders = bindColumnSort(dailyDetailRows.closest("table"), [
-  "family", null, "spend", "leads", "cpl", "linkClicks", "cpc", "ctr", "cpm", "leadRate",
-  "appointments", "attendances", "sales", "revenue", "roas"
-], (field) => {
-  detailTableSort.descending = nextColumnSort(field, detailTableSort.field, detailTableSort.descending);
+const updateDetailHeaders = bindColumnSort(dailyDetailRows.closest("table"), dailyDetailFields, (field) => {
+  detailTableSort.descending = dailyColorSort.value ? false : nextColumnSort(field, detailTableSort.field, detailTableSort.descending);
   detailTableSort.field = field;
-  updateDetailHeaders(field, detailTableSort.descending);
+  dailyColorSort.value = "";
   if (dashboard) renderDailyDetail();
 });
 previousYear.addEventListener("click", () => {
@@ -880,6 +918,24 @@ dailyRangeApply.addEventListener("click", () => {
   renderDailyDetail();
 });
 dailyFamily.addEventListener("change", renderDailyDetail);
+dailyColorSort.addEventListener("change", () => {
+  dailyFavorableFirst = false;
+  renderDailyDetail();
+});
+dailyColorDirection.addEventListener("click", () => {
+  dailyFavorableFirst = !dailyFavorableFirst;
+  renderDailyDetail();
+});
+document.querySelector("#daily-edit-rules").addEventListener("click", () => {
+  if (dailyFamily.value) ruleFamily.value = dailyFamily.value;
+  if (dailyColorSort.value) ruleMetric.value = dailyColorSort.value;
+  showRuleEditor();
+  showView("overview");
+  const panel = document.querySelector(".rules-panel");
+  panel.open = true;
+  panel.scrollIntoView({block:"nearest"});
+  ruleFamily.focus();
+});
 dailySearch.addEventListener("input", renderDailyDetail);
 refresh.addEventListener("click", load);
 load();
