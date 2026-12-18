@@ -525,11 +525,82 @@ function demoDashboard(month) {
     sources: { metaAccounts: ["CA01", "CA02"], salesSheet: "Demonstração", appointmentSheet: "Demonstração" } };
 }
 
+// Only aggregate counters are returned here. Source rows never leave this function.
+async function publicAppointmentDashboard(month, range) {
+  const configured = process.env.DASHBOARD_SHEETS_PUBLIC === "1" &&
+    process.env.GOOGLE_SERVICE_ACCOUNT_JSON && appointmentSheetId(month);
+  const [dashboard, source] = await Promise.all([
+    metaLiveDashboard(month, range),
+    configured ? appointmentRows(month).then((data) => ({ data, available: true }),
+      () => ({ data: [], available: false })) : Promise.resolve({ data: [], available: false })
+  ]);
+  if (!source.available) return {
+    ...dashboard, mode: "public-meta-only",
+    appointmentStatus: configured ? "unavailable" : (appointmentSheetId(month) ? "pending" : "not-configured")
+  };
+
+  const { since, until } = rangeBounds(month, range);
+  const aggregate = new Map();
+  const asPair = (g) => g ? [g.appt.size, g.attend.size] : [0, 0];
+  let totalAppointments = 0, totalAttendances = 0;
+  const add = (id, lead, item) => {
+    let g = aggregate.get(id);
+    if (!g) aggregate.set(id, g = { appt: new Set(), attend: new Set() });
+    if (item.appointment) g.appt.add(lead);
+    if (item.attendance) g.attend.add(lead);
+  };
+
+  const byCampaign = new Set();
+  for (const entry of source.data) {
+    const date = month + "-" + entry.day.split("/")[0];
+    if (date < since || date > until) continue;
+    const campaign = entry.key;
+    if (!campaign || !entry.leadKey) continue;
+    const lead = campaign + "\u0000" + entry.leadKey;
+    byCampaign.add(campaign);
+    add("group:" + campaign, lead, entry);
+    add("day:" + date, lead, entry);
+    add("detail:" + date + "|" + campaign, lead, entry);
+  }
+  for (const campaign of byCampaign) {
+    const [appt, attend] = asPair(aggregate.get("group:" + campaign));
+    totalAppointments += appt;
+    totalAttendances += attend;
+  }
+  const apply = (row, id) => {
+    const [appointments, attendances] = asPair(aggregate.get(id));
+    return { ...row, appointments, attendances, sales: null, revenue: null, roas: null,
+      cpa: appointments ? row.spend / appointments : null,
+      leadToAttendanceRate: row.leads ? (attendances / row.leads) * 100 : null };
+  };
+  const dayByDate = new Map(dashboard.daily.map((row) => [row.date, row]));
+  for (const id of aggregate.keys()) {
+    if (!id.startsWith("day:")) continue;
+    const date = id.slice(4);
+    if (!dayByDate.has(date)) dayByDate.set(date, {
+      date, spend: 0, leads: 0, linkClicks: 0, impressions: 0, reach: 0,
+      cpl: null, cpc: null, ctr: null, cpm: null, leadRate: null
+    });
+  }
+  return {
+    ...dashboard, mode: "public-live-totals", appointmentStatus: "live",
+    totals: { ...dashboard.totals, appointments: totalAppointments, attendances: totalAttendances },
+    rows: dashboard.rows.map((row) => apply(row, "group:" + row.key)),
+    daily: [...dayByDate.values()].sort((a, b) => a.date.localeCompare(b.date)).map((row) => apply(row, "day:" + row.date)),
+    dailyDetails: dashboard.dailyDetails.map((row) => apply(row, "detail:" + row.date + "|" + row.key)),
+    sources: { ...dashboard.sources, salesSheet: null, appointmentSheet: "Totais consolidados" }
+  };
+}
+
 export default async function handler(request, response) {
   if (request.method !== "GET") return response.status(405).json({ error: "Método não permitido." });
   const month = String(request.query.month || new Date().toISOString().slice(0, 7));
   const range = ["1", "3", "7", "14"].includes(String(request.query.range)) ? String(request.query.range) : "month";
   try {
+    if (process.env.VERCEL_ENV === "production") {
+      response.setHeader("Cache-Control", "no-store");
+      return response.status(200).json(await publicAppointmentDashboard(month, range));
+    }
     const snapshot = snapshotDashboard(month);
     if (snapshot) return response.status(200).json(snapshot);
     if (process.env.DASHBOARD_MODE === "demo") return response.status(200).json(demoDashboard(month));
