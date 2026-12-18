@@ -459,34 +459,19 @@ const ruleMetrics = {
 const levelNames = ["Crítico", "Atenção", "Favorável"];
 const families = { MEDICOS: "Médicos", SAUDE: "Saúde" };
 const familyKeys = Object.keys(families);
-const storageKey = "med-fluency-audience-rules-v2";
-const validColor = (value) => typeof value === "string" && /^#[a-f0-9]{6}$/i.test(value);
-const validRule = (rule) => rule && Number.isFinite(rule.low) && Number.isFinite(rule.high) &&
-  rule.low >= 0 && rule.high > rule.low && ["low", "high"].includes(rule.direction) &&
-  Array.isArray(rule.colors) && rule.colors.length === 3 && rule.colors.every(validColor) &&
-  new Set(rule.colors.map(color => color.toLowerCase())).size === 3;
-const rules = Object.fromEntries(familyKeys.map(key => [key, {}]));
-const audienceColors = {};
-try {
-  const saved = JSON.parse(localStorage.getItem(storageKey) || "{}");
-  for (const family of familyKeys) {
-    for (const metric of Object.keys(ruleMetrics)) {
-      if (validRule(saved?.rules?.[family]?.[metric])) rules[family][metric] = saved.rules[family][metric];
-    }
-    if (validColor(saved?.audienceColors?.[family])) audienceColors[family] = saved.audienceColors[family];
-  }
-} catch {}
-function saveRules() {
-  try { localStorage.setItem(storageKey, JSON.stringify({rules, audienceColors})); return true; } catch { return false; }
-}
-function parseThreshold(text) {
-  const value = text.trim();
-  return /^[0-9]+(?:[.,][0-9]+)?$/.test(value) ? Number(value.replace(",", ".")) : NaN;
-}
+
+const cplBandColors = Object.freeze(["#9D2D34", "#B77913", "#168457"]);
+const rules = Object.freeze({
+  MEDICOS: Object.freeze({cpl: Object.freeze({low: 12, high: 15, greenIncludesLow: true, colors: cplBandColors})}),
+  SAUDE: Object.freeze({cpl: Object.freeze({low: 1.8, high: 2, greenIncludesLow: false, colors: cplBandColors})})
+});
+// Use the same two-decimal precision as the CPL the visitor can see.
+const roundedCpl = new Intl.NumberFormat("en-US", {useGrouping: false, maximumFractionDigits: 2});
 function colorLevel(value, rule) {
-  if (!Number.isFinite(value) || !rule) return null;
-  if (value < rule.low) return rule.direction === "low" ? 2 : 0;
-  if (value > rule.high) return rule.direction === "low" ? 0 : 2;
+  if (!Number.isFinite(value) || value < 0 || !rule) return null;
+  const displayed = Number(roundedCpl.format(value));
+  if (displayed < rule.low || (rule.greenIncludesLow && displayed === rule.low)) return 2;
+  if (displayed > rule.high) return 0;
   return 1;
 }
 function sortedByColor(rows, field, favorableFirst, family) {
@@ -499,7 +484,7 @@ function sortedByColor(rows, field, favorableFirst, family) {
     if (second === null) return -1;
     const difference = first - second;
     // Separate thresholds are comparable as bands, not as raw magnitudes across audiences.
-    const byNumber = family && ruleA === ruleB ? (a[field] - b[field]) * (ruleA.direction === "low" ? -1 : 1) : 0;
+    const byNumber = family && ruleA === ruleB ? b[field] - a[field] : 0;
     return (difference || byNumber) * (favorableFirst ? -1 : 1);
   });
 }
@@ -507,37 +492,10 @@ const colorSort = document.querySelector("#color-sort");
 const colorDirection = document.querySelector("#color-direction");
 const funnelFamily = document.querySelector("#funnel-family");
 const activeOnly = document.querySelector("#active-only");
-const ruleFamily = document.querySelector("#rule-family");
-const ruleMetric = document.querySelector("#rule-metric");
-const ruleLow = document.querySelector("#rule-low");
-const ruleHigh = document.querySelector("#rule-high");
-const ruleDirection = document.querySelector("#rule-direction");
-const ruleMessage = document.querySelector("#rule-message");
-const ruleRemove = document.querySelector("#rule-remove");
-const ruleCount = document.querySelector("#rule-count");
-const rulesLegend = document.querySelector("#rules-legend");
-const colorInputs = ["critical","warning","good"].map(key => document.getElementById("rule-color-" + key));
-const audienceInputs = Object.fromEntries(familyKeys.map(key => [key, document.getElementById("audience-color-" + key.toLowerCase())]));
-for (const input of [...colorInputs, ...Object.values(audienceInputs)]) {
-  const picker = document.createElement("input");
-  picker.type = "color";
-  picker.className = "color-picker";
-  picker.setAttribute("aria-label", "Escolher cor: " + input.closest("label").textContent.trim());
-  picker.addEventListener("input", () => { input.value = picker.value.toUpperCase(); });
-  const updatePicker = () => { picker.value = validColor(input.value) ? input.value : "#d6dce2"; };
-  input.addEventListener("input", updatePicker);
-  input.addEventListener("sync-picker", updatePicker);
-  input.after(picker);
-  updatePicker();
-}
 const columnsButton = document.querySelector("#metric-columns");
 let favorableFirst = false;
-function audienceStyle(family) {
-  const color = audienceColors[family];
-  return validColor(color) ? ` style="--audience-color:${color}"` : "";
-}
 function audienceLabel(family) {
-  return `<span class="audience-tag"${audienceStyle(family)}>${escape(families[family] || family || "Sem público")}</span>`;
+  return `<span class="audience-tag">${escape(families[family] || family || "Sem público")}</span>`;
 }
 function campaignIdentity(row, fallback = "") {
   return `<div class="campaign"><strong>${escape(row.location)}</strong>${audienceLabel(row.family)}<span class="campaign-names">${escape(row.campaignNames.join(" · ") || fallback)}</span></div>`;
@@ -567,22 +525,16 @@ function syncColorControls() {
   colorSort.disabled = !keys.length;
   colorDirection.hidden = !colorSort.value;
   colorDirection.textContent = favorableFirst ? "Favorável primeiro" : "Crítico primeiro";
-  ruleCount.textContent = all.length ? String(all.length) : "";
-  document.querySelector("#color-key").hidden = !entries.length;
-  rulesLegend.innerHTML = all.length ? all.map(({family, key, rule}) => {
-    const [label, , format] = ruleMetrics[key];
-    return `<li>${audienceLabel(family)}<strong>${label}</strong>${customLevel(rule.direction === "low" ? 2 : 0, rule, "&lt; " + format(rule.low))}${customLevel(1, rule, format(rule.low) + " a " + format(rule.high))}${customLevel(rule.direction === "low" ? 0 : 2, rule, "&gt; " + format(rule.high))}</li>`;
-  }).join("") : "<li>Nenhuma regra ativa. Valores iguais aos limites ficam na faixa de atenção.</li>";
 }
-function showRuleEditor() {
-  const key = ruleMetric.value;
-  const rule = rules[ruleFamily.value][key];
-  ruleLow.value = rule ? String(rule.low).replace(".", ",") : "";
-  ruleHigh.value = rule ? String(rule.high).replace(".", ",") : "";
-  ruleDirection.value = rule?.direction || ruleMetrics[key][1];
-  colorInputs.forEach((input, i) => { input.value = rule?.colors[i] || ""; input.dispatchEvent(new Event("sync-picker")); });
-  ruleRemove.disabled = !rule;
-  ruleMessage.textContent = "";
+function renderRuleLegends() {
+  const markup = familyKeys.map((family) => {
+    const rule = rules[family].cpl;
+    const green = rule.greenIncludesLow ? "Até " : "Abaixo de ";
+    const warning = rule.greenIncludesLow ? "Acima de " : "De ";
+    return `<li>${audienceLabel(family)}${customLevel(2, rule, green + cost(rule.low))}${customLevel(1, rule, warning + cost(rule.low) + " até " + cost(rule.high))}${customLevel(0, rule, "Acima de " + cost(rule.high))}</li>`;
+  }).join("");
+  document.querySelector("#rules-legend").innerHTML = markup;
+  document.querySelector("#daily-rules-legend").innerHTML = markup;
 }
 function metricCell(row, key, maxLeads) {
   const text = ruleMetrics[key][2](row[key]);
@@ -593,7 +545,7 @@ function metricCell(row, key, maxLeads) {
   }
   if (key === "leads" && Number.isFinite(row.leads) && maxLeads > 0) {
     const share = Math.min(100, Math.max(0, row.leads / maxLeads * 100)).toFixed(1);
-    return `<td><span class="lead-cell"${audienceStyle(row.family)}><span aria-hidden="true" class="lead-bar" style="--lead-size:${share}%"></span><span class="metric-value">${text}</span></span></td>`;
+    return `<td><span class="lead-cell"><span aria-hidden="true" class="lead-bar" style="--lead-size:${share}%"></span><span class="metric-value">${text}</span></span></td>`;
   }
   return `<td>${text}</td>`;
 }
@@ -607,7 +559,7 @@ function renderAudience(rows = []) {
   target.innerHTML = group.map(({key,spend,leads,appointments,attendances}) => {
     const width = maxLeads && leads !== null ? Math.min(100, Math.max(0, leads / maxLeads * 100)) : 0;
     const cpl = spend != null && leads > 0 ? spend / leads : null;
-    return `<article class="audience-card"${audienceStyle(key)}>
+    return `<article class="audience-card">
       <button type="button" class="audience-filter-button" data-select-family="${key}" aria-label="Ver campanhas de ${families[key]}">${families[key]} <span aria-hidden="true">↗</span></button>
       <div class="audience-leads"><strong>${count(leads)}</strong><span>leads Meta</span></div>
       <div class="audience-track" aria-hidden="true"><span style="width:${width.toFixed(1)}%"></span></div>
@@ -620,41 +572,6 @@ function syncFunnelOrder() {
   updateFunnelHeaders(field || funnelSort.field, field ? favorableFirst : funnelSort.descending, Boolean(field));
   if (dashboard) renderRows();
 }
-for (const [key, [label]] of Object.entries(ruleMetrics)) ruleMetric.add(new Option(label, key));
-ruleMetric.value = "cpl";
-ruleMetric.addEventListener("change", showRuleEditor);
-ruleFamily.addEventListener("change", showRuleEditor);
-document.querySelector("#rules-form").addEventListener("submit", (event) => {
-  event.preventDefault();
-  const key = ruleMetric.value;
-  const family = ruleFamily.value;
-  const next = { low: parseThreshold(ruleLow.value), high: parseThreshold(ruleHigh.value), direction: ruleDirection.value,
-    colors: colorInputs.map(input => input.value.trim().toUpperCase()) };
-  if (!next.colors.every(validColor) || new Set(next.colors).size !== 3) {
-    ruleMessage.textContent = "Informe três cores diferentes no formato #RRGGBB.";
-    return;
-  }
-  if (!validRule(next)) {
-    ruleMessage.textContent = "Use números sem separador de milhar. O limite inferior deve ser menor que o superior.";
-    return;
-  }
-  rules[family][key] = next;
-  const persisted = saveRules();
-  showRuleEditor();
-  syncColorControls();
-  syncFunnelOrder();
-  if (dashboard && activeView === "daily") renderDailyDetail();
-  ruleMessage.textContent = persisted ? "Regra salva neste navegador." : "Regra aplicada, mas este navegador não permitiu salvá-la.";
-});
-ruleRemove.addEventListener("click", () => {
-  delete rules[ruleFamily.value][ruleMetric.value];
-  const persisted = saveRules();
-  showRuleEditor();
-  syncColorControls();
-  syncFunnelOrder();
-  if (dashboard && activeView === "daily") renderDailyDetail();
-  ruleMessage.textContent = persisted ? "Regra removida." : "Regra removida nesta sessão.";
-});
 colorSort.addEventListener("change", () => {
   favorableFirst = false;
   syncColorControls();
@@ -667,10 +584,6 @@ colorDirection.addEventListener("click", () => {
 });
 function selectFamily(family) {
   funnelFamily.value = family;
-  if (family) {
-    ruleFamily.value = family;
-    showRuleEditor();
-  }
   syncColorControls();
   syncFunnelOrder();
 }
@@ -683,31 +596,6 @@ document.querySelector("#audience-rows").addEventListener("click", event => {
   selectFamily(button.dataset.selectFamily);
   funnelFamily.focus();
   document.querySelector(".funnel-panel").scrollIntoView({block: "start"});
-});
-for (const family of familyKeys) {
-  audienceInputs[family].value = audienceColors[family] || "";
-  audienceInputs[family].dispatchEvent(new Event("sync-picker"));
-}
-document.querySelector("#audience-colors-form").addEventListener("submit", event => {
-  event.preventDefault();
-  const status = document.querySelector("#audience-colors-status");
-  const values = familyKeys.map(key => audienceInputs[key].value.trim().toUpperCase());
-  if (values.some(value => value && !validColor(value))) {
-    status.textContent = "Use #RRGGBB ou deixe em branco para não atribuir cor.";
-    return;
-  }
-  familyKeys.forEach((key, i) => {
-    if (values[i]) audienceColors[key] = values[i];
-    else delete audienceColors[key];
-  });
-  const persisted = saveRules();
-  status.textContent = persisted ? "Cores salvas neste navegador." : "Cores aplicadas nesta sessão.";
-  syncColorControls();
-  if (dashboard) {
-    renderAudience(dashboard.rows);
-    renderRows();
-    renderDailyDetail();
-  }
 });
 columnsButton.addEventListener("click", () => {
   expandedMetrics = !expandedMetrics;
@@ -737,7 +625,7 @@ function showView(view) {
   }
 }
 viewButtons.forEach((button) => button.addEventListener("click", () => showView(button.dataset.view)));
-showRuleEditor();
+renderRuleLegends();
 syncColorControls();
 
 function renderRows() {
@@ -925,16 +813,6 @@ dailyColorSort.addEventListener("change", () => {
 dailyColorDirection.addEventListener("click", () => {
   dailyFavorableFirst = !dailyFavorableFirst;
   renderDailyDetail();
-});
-document.querySelector("#daily-edit-rules").addEventListener("click", () => {
-  if (dailyFamily.value) ruleFamily.value = dailyFamily.value;
-  if (dailyColorSort.value) ruleMetric.value = dailyColorSort.value;
-  showRuleEditor();
-  showView("overview");
-  const panel = document.querySelector(".rules-panel");
-  panel.open = true;
-  panel.scrollIntoView({block:"nearest"});
-  ruleFamily.focus();
 });
 dailySearch.addEventListener("input", renderDailyDetail);
 refresh.addEventListener("click", load);
