@@ -68,6 +68,17 @@
           <label class="status-filter"><input id="active-only" type="checkbox" /> Só localidades ativas</label>
           <p id="row-count" class="muted" aria-live="polite"></p>
         </div>
+        <details class="rules-panel multi-sort" id="funnel-multi-sort">
+          <summary>Ordenar por duas colunas</summary>
+          <form class="multi-sort-form">
+            <div class="multi-sort-row"><label>1ª coluna <select name="primary"></select></label>
+            <label>Ordem da 1ª coluna <select name="primaryDirection"><option value="asc">Menor para o maior</option><option value="desc">Maior para o menor</option></select></label></div>
+            <div class="multi-sort-row"><label>2ª coluna <select name="secondary"></select></label>
+            <label>Ordem da 2ª coluna <select name="secondaryDirection"><option value="asc">Menor para o maior</option><option value="desc">Maior para o menor</option></select></label></div>
+            <div class="multi-sort-controls"><button class="primary-button" type="submit">Aplicar ordem</button><button class="secondary-button" type="reset">Limpar ordem</button><span role="status"></span></div>
+            <p class="panel-caption">A 2ª coluna desempata valores iguais na 1ª.</p>
+          </form>
+        </details>
         <details class="rules-panel">
           <summary>Faixas de CPL por público</summary>
           <div class="rules-body">
@@ -158,6 +169,17 @@
           </div>
         </div>
         <p class="daily-detail-note"><span id="daily-detail-note-text">Métricas de Meta Ads por localidade que teve entrega no dia.</span> <span>As regras de cada público valem para o período selecionado. O gráfico geral, que reúne os públicos, não recebe essas cores.</span></p>
+        <details class="rules-panel multi-sort" id="daily-multi-sort">
+          <summary>Ordenar por duas colunas</summary>
+          <form class="multi-sort-form">
+            <div class="multi-sort-row"><label>1ª coluna <select name="primary"></select></label>
+            <label>Ordem da 1ª coluna <select name="primaryDirection"><option value="asc">Menor para o maior</option><option value="desc">Maior para o menor</option></select></label></div>
+            <div class="multi-sort-row"><label>2ª coluna <select name="secondary"></select></label>
+            <label>Ordem da 2ª coluna <select name="secondaryDirection"><option value="asc">Menor para o maior</option><option value="desc">Maior para o menor</option></select></label></div>
+            <div class="multi-sort-controls"><button class="primary-button" type="submit">Aplicar ordem</button><button class="secondary-button" type="reset">Limpar ordem</button><span role="status"></span></div>
+            <p class="panel-caption">A 2ª coluna desempata valores iguais na 1ª.</p>
+          </form>
+        </details>
         <details class="rules-panel">
           <summary>Faixas de CPL por público</summary>
           <div class="rules-body">
