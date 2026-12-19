@@ -50,12 +50,29 @@ const rangeScope = (month, range = "month") => {
   return days === 1 ? "Hoje · " + format(until) : "Últimos " + days + " dias · " + format(since) + " a " + format(until);
 };
 
-function campaignIdentity(rawName = "") {
+const verifiedCampaignAliases = Object.freeze({
+  "MEDICOS|CAPITAIS": ["MEDICOS","CAPITAIS CONSOLIDADA"],
+  "MEDICOS|CAPITAL": ["MEDICOS","CAPITAIS CONSOLIDADA"],
+  "SAUDE|CAMPO DOS GOYTACAZES": ["SAUDE","CAMPOS DOS GOYTACAZES"],
+  "SAUDE|CAMPOS GOYTACAZES": ["SAUDE","CAMPOS DOS GOYTACAZES"],
+  "SAUDE|CAMPOS GOYATACAZES": ["SAUDE","CAMPOS DOS GOYTACAZES"],
+  "SAUDE|CAMPOS DOS GOYATCAZES": ["SAUDE","CAMPOS DOS GOYTACAZES"],
+  "MEDICOS|JOINVILE": ["MEDICOS","JOINVILLE"],
+  "MEDICOS|SOCABA": ["MEDICOS","SOROCABA"],
+  "OUTROS|AUDE VILA VELHA": ["SAUDE","VILA VELHA"],
+  "SAUDE|VILHA VELHA": ["SAUDE","VILA VELHA"],
+  "OUTROS|AUDE APARECIDA GOIANIA": ["SAUDE","APARECIDA GOIANIA"],
+  "SAUDE|APARACIDA GOIANIA": ["SAUDE","APARECIDA GOIANIA"]
+});
+
+export function campaignIdentity(rawName = "") {
   const value = normal(rawName);
-  const family = value.includes("SAUDE") ? "SAUDE" : value.includes("MEDIC") ? "MEDICOS" : "OUTROS";
-  const location = value
+  let family = value.includes("SAUDE") ? "SAUDE" : value.includes("MEDIC") ? "MEDICOS" : "OUTROS";
+  let location = value
     .replace(/\b(SAUDE|MEDICOS|MEDICO|TESTE|DE|DO|DA|E|CRIATIVO|CRIATIVOS|PUBLICO|INTERESSE|ADV|COPIA|CAMPANHA|LEAD|LEADS|FORMULARIO|FORM|NOVO|NOVA)\b/g, " ")
     .replace(/\b\d+\b/g, " ").replace(/\s+/g, " ").trim() || "SEM LOCALIDADE";
+  const alias = verifiedCampaignAliases[`${family}|${location}`];
+  if (alias) [family, location] = alias;
   return { family, location, key: `${family}|${location}`, raw: String(rawName ?? "") };
 }
 
@@ -68,7 +85,12 @@ function statusRules() {
   };
 }
 
-const statusMatches = (status, keywords) => keywords.some((keyword) => normal(status).includes(keyword));
+export function statusMatches(status, keywords) {
+  const original = normal(status);
+  // The commercial sheet uses both word orders for confirmed calls.
+  const canonical = original === "REALIZOU CHAMADA E COMPROU" ? "CHAMADA REALIZADA E COMPROU" : original;
+  return keywords.some(keyword => original.includes(keyword) || canonical.includes(keyword));
+}
 
 function serviceAccount() {
   const json = process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
@@ -535,6 +557,25 @@ function demoDashboard(month) {
 }
 
 // Only aggregate counters are returned here. Source rows never leave this function.
+export function publicAppointmentDetails(dashboard, datedGroups, asPair, apply) {
+  const visibleCampaigns = new Map(dashboard.rows.map(row=>[row.key,row]));
+  const details = new Map(dashboard.dailyDetails.map(row=>[`${row.date}|${row.key}`,row]));
+  for (const [id,metrics] of datedGroups) {
+    if (!id.startsWith("detail:")) continue;
+    const slug = id.slice(7);
+    if (details.has(slug) || !asPair(metrics).some(Boolean)) continue;
+    const date = slug.slice(0,10), key = slug.slice(11);
+    const campaign = visibleCampaigns.get(key);
+    if (!campaign) continue;
+    // Keep independently sourced appointments on dates without a Meta delivery row.
+    details.set(slug,{
+      date,key,family:campaign.family,location:campaign.location,campaignNames:campaign.campaignNames,accounts:campaign.accounts,
+      spend:0,leads:0,impressions:0,linkClicks:0,reach:0,cpl:null,cpc:null,ctr:null,cpm:null,leadRate:null
+    });
+  }
+  return [...details.entries()].map(([slug,row])=>apply(row,"detail:"+slug));
+}
+
 async function publicAppointmentDashboard(month, range) {
   const configured = process.env.DASHBOARD_SHEETS_PUBLIC === "1" &&
     process.env.GOOGLE_SERVICE_ACCOUNT_JSON && appointmentSheetId(month);
@@ -596,7 +637,7 @@ async function publicAppointmentDashboard(month, range) {
     totals: { ...dashboard.totals, appointments: totalAppointments, attendances: totalAttendances },
     rows: dashboard.rows.map((row) => apply(row, "group:" + row.key)),
     daily: [...dayByDate.values()].sort((a, b) => a.date.localeCompare(b.date)).map((row) => apply(row, "day:" + row.date)),
-    dailyDetails: dashboard.dailyDetails.map((row) => apply(row, "detail:" + row.date + "|" + row.key)),
+    dailyDetails: publicAppointmentDetails(dashboard, aggregate, asPair, apply),
     sources: { ...dashboard.sources, salesSheet: null, appointmentSheet: "Totais consolidados" }
   };
 }

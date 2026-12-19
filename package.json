@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --check api/dashboard.js && node --check public/app.js && node --test test/mcp.test.js"
+    "test": "node --check api/dashboard.js && node --check public/app.js && node --test"
   },
   "engines": {
     "node": ">=20"
