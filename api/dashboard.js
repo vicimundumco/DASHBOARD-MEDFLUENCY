@@ -50,13 +50,6 @@ const rangeScope = (month, range = "month") => {
   return days === 1 ? "Hoje · " + format(until) : "Últimos " + days + " dias · " + format(since) + " a " + format(until);
 };
 
-const isInMonth = (dateValue, month) => {
-  const value = String(dateValue ?? "");
-  const [year, monthNumber] = month.split("-");
-  if (value.startsWith(`${year}-${monthNumber}`)) return true;
-  return new RegExp(`(^|/)${monthNumber}/${year}$|/${monthNumber}/${year.slice(2)}$`).test(value);
-};
-
 function campaignIdentity(rawName = "") {
   const value = normal(rawName);
   const family = value.includes("SAUDE") ? "SAUDE" : value.includes("MEDIC") ? "MEDICOS" : "OUTROS";
@@ -268,9 +261,11 @@ async function integratedDashboard(month, range = "month") {
     for (const entry of [summary, ...rows, ...daily.daily, ...daily.details]) {
       entry.sales = null;
       entry.revenue = null;
+      entry.roasRevenue = null;
       entry.roas = null;
     }
   }
+  summary.roas = summary.spend > 0 && summary.roasRevenue != null ? summary.roasRevenue / summary.spend : null;
   return {
     month, scope: rangeScope(month, range), range, mode: salesSource.available ? "integrated" : "appointments-live",
     generatedAt: new Date().toISOString(), totals: summary, rows, daily: daily.daily, dailyDetails: daily.details,
@@ -338,11 +333,24 @@ async function metaDaily(month, range = "month") {
 async function salesRows(month) {
   const sheetId = process.env.SALES_SHEET_ID;
   if (!sheetId) throw new Error("SALES_SHEET_ID não configurada na Vercel.");
-  const rows = await values(sheetId, "'LEADS VENDAS'!A1:H5000");
-  return rows.slice(1).filter((row) => isInMonth(row[1] || row[0], month)).map((row) => ({
-    date: row[1], name: row[2], phone: row[3], profession: row[4], campaign: row[5], value: asNumber(row[6]),
-    ...campaignIdentity(row[5])
-  }));
+  // Fetch only reporting date, campaign, and net value; never fetch name, phone or profession.
+  const query = new URLSearchParams({majorDimension: "ROWS", valueRenderOption: "FORMATTED_VALUE"});
+  query.append("ranges", "'LEADS VENDAS'!B1:B");
+  query.append("ranges", "'LEADS VENDAS'!F1:G");
+  const {valueRanges} = await googleSheetsGet(`spreadsheets/${encodeURIComponent(sheetId)}/values:batchGet?${query}`);
+  const dates = valueRanges?.[0]?.values || [];
+  const entries = valueRanges?.[1]?.values || [];
+  if (normal(dates[0]?.[0]) !== "DATA" || normal(entries[0]?.[0]) !== "CAMPANHA" ||
+      normal(entries[0]?.[1]) !== "VALOR LIQUIDO") throw new Error("Cabeçalhos de LEADS VENDAS não reconhecidos.");
+  return dates.slice(1).flatMap((row, i) => {
+    const date = isoSalesDate(row[0]);
+    if (!date.startsWith(month + "-")) return [];
+    const [campaign, value] = entries[i + 1] || [];
+    if (value == null || !/\d/.test(String(value))) return [];
+    const identity = String(campaign || "").trim() ? campaignIdentity(campaign)
+      : {key: "OUTROS|SEM CAMPANHA IDENTIFICADA", family: "OUTROS", location: "SEM CAMPANHA IDENTIFICADA"};
+    return [{date, value: asNumber(value), ...identity}];
+  });
 }
 
 function appointmentSheetId(month) {
@@ -461,6 +469,7 @@ function mergeData(meta, sales, appointments) {
       key: entry.key, family: entry.family, location: entry.location,
       campaignNames: [...new Set(entry.meta.map((campaign) => campaign.name))], accounts: [...new Set(entry.meta.map((campaign) => campaign.accountId))],
       active: entry.meta.some((campaign) => campaign.active), ...metrics, sales: entry.sales.length, revenue,
+      roasRevenue: metrics.spend > 0 ? revenue : 0,
       appointments: entry.appointments.length, attendances: entry.attendances.length,
       cpl: metrics.leads ? metrics.spend / metrics.leads : null, cpc: metrics.linkClicks ? metrics.spend / metrics.linkClicks : null,
       ctr: metrics.impressions ? (metrics.linkClicks / metrics.impressions) * 100 : null, cpm: metrics.impressions ? (metrics.spend / metrics.impressions) * 1000 : null,
@@ -474,9 +483,10 @@ function mergeData(meta, sales, appointments) {
 function totals(rows) {
   return rows.reduce((result, row) => ({
     spend: result.spend + row.spend, leads: result.leads + row.leads, sales: result.sales + row.sales, revenue: result.revenue + row.revenue,
+    roasRevenue: result.roasRevenue + (row.roasRevenue ?? 0),
     linkClicks: result.linkClicks + (row.linkClicks || 0), impressions: result.impressions + (row.impressions || 0),
     appointments: result.appointments + row.appointments, attendances: result.attendances + row.attendances
-  }), { spend: 0, leads: 0, sales: 0, revenue: 0, linkClicks: 0, impressions: 0, appointments: 0, attendances: 0 });
+  }), { spend: 0, leads: 0, sales: 0, revenue: 0, roasRevenue: 0, linkClicks: 0, impressions: 0, appointments: 0, attendances: 0 });
 }
 
 function snapshotDashboard(month) {
