@@ -588,3 +588,11 @@ th[data-sort-priority="2"] .table-sort-header::after { content:attr(data-seconda
 @media(max-width:1000px) and (min-width:621px) {
   .daily-summary:has(.roas-pair) { grid-template-columns:repeat(4,minmax(0,1fr)); }
 }
+
+.daily-view-options { display:flex; gap:4px; align-items:center; }
+.daily-view-options .secondary-button { width:auto; white-space:nowrap; flex:none; min-height:38px; }
+.daily-compact-scroll table[data-view="compact"] { min-width:850px; }
+.daily-compact-scroll table[data-view="full"] { min-width:1350px; }
+@media(max-width:620px) {
+  .daily-view-options { padding-top:3px; }
+}
