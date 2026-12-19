@@ -117,7 +117,8 @@ function totalsForRows(rows) {
     appointments: sumMetric(rows, "appointments"),
     attendances: sumMetric(rows, "attendances"),
     sales: sumMetric(rows, "sales"),
-    revenue: sumMetric(rows, "revenue")
+    revenue: sumMetric(rows, "revenue"),
+    roasRevenue: sumMetric(rows.map(row => ({roasRevenue: row.roasRevenue ?? (Number.isFinite(row.revenue) && row.spend > 0 ? row.revenue : null)})), "roasRevenue")
   };
   return {
     ...totals,
@@ -127,7 +128,7 @@ function totalsForRows(rows) {
     cpm: totals.impressions ? (totals.spend / totals.impressions) * 1000 : null,
     leadRate: ratioPercent(totals.leads, totals.linkClicks),
     leadToAttendanceRate: ratioPercent(totals.attendances, totals.leads),
-    roas: totals.spend && totals.revenue != null ? totals.revenue / totals.spend : null
+    roas: totals.spend > 0 && totals.roasRevenue != null ? totals.roasRevenue / totals.spend : null
   };
 }
 
@@ -145,7 +146,7 @@ function dailyTotalRow(rows, scope = "do dia") {
   return `<tr class="total-row"><td>${totalIdentity(rows, scope)}</td><td>—</td><td>${amount(totals.spend)}</td><td>${count(totals.leads)}</td><td>—</td><td>${cost(totals.cpl)}</td><td>${count(totals.linkClicks)}</td><td>${cost(totals.cpc)}</td><td>${percent(totals.ctr)}</td><td>${cost(totals.cpm)}</td><td>${percent(totals.leadRate)}</td><td>${count(totals.appointments)}</td><td>${count(totals.attendances)}</td><td>${percent(totals.leadToAttendanceRate)}</td><td>${count(totals.sales)}</td><td>${amount(totals.revenue)}</td><td>${totals.roas == null ? "—" : `${totals.roas.toFixed(2)}x`}</td></tr>`;
 }
 function renderCards(totals) {
-  const roas = totals.spend && totals.revenue != null ? totals.revenue / totals.spend : null;
+  const roas = totals.roas ?? (totals.spend > 0 && totals.revenue != null ? totals.revenue / totals.spend : null);
   const leadToAttendance = ratioPercent(totals.attendances, totals.leads);
   const metricCards = [
     ["Investimento", amount(totals.spend), "Meta Ads"],
@@ -156,7 +157,10 @@ function renderCards(totals) {
     ["Atendimentos / leads", percent(leadToAttendance), "Proporção entre os totais do mês"]
   ];
   if (totals.sales != null) metricCards.push(["Vendas", count(totals.sales), "Base comercial"]);
-  if (totals.revenue != null) metricCards.push(["Faturamento", amount(totals.revenue), roas === null ? "Base comercial" : `ROAS ${roas.toFixed(2)}x`]);
+  if (totals.revenue != null) {
+    metricCards.push(["Faturamento líquido", amount(totals.revenue), "Total da base comercial"]);
+    metricCards.push(["ROAS", roas == null ? "—" : `${decimal(roas)}x`, "Receita vinculada a campanhas com gasto ÷ investimento"]);
+  }
   cards.innerHTML = metricCards.map(([label, value, detail]) => `<article class="card"><p>${label}</p><strong>${value}</strong><small>${value === "—" ? "Sem dados no período" : detail}</small></article>`).join("");
 }
 
@@ -507,7 +511,7 @@ function showFunnelColumns() {
     if (row.cells.length !== funnelFields.length) return;
     funnelFields.forEach((field, i) => {
       row.cells[i].hidden = (publicMode && financeFields.has(field)) ||
-        (!expandedMetrics && !coreFields.has(field) && !activeFamilies.some(family => rules[family]?.[field]) && funnelSort.field !== field && !(activeOnly.checked && field === "active"));
+        (!expandedMetrics && !(dashboard?.mode === "integrated" && ["revenue","roas"].includes(field)) && !coreFields.has(field) && !activeFamilies.some(family => rules[family]?.[field]) && funnelSort.field !== field && !(activeOnly.checked && field === "active"));
     });
   });
 }
