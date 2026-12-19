@@ -20,12 +20,23 @@ O agrupamento usa `família + localidade`, por exemplo `MÉDICOS|CURITIBA` e `SA
 
 ## Desenvolvimento
 
-O projeto não exige dependências de execução:
+Instale as dependências e rode os testes:
 
 ```bash
+npm ci
 npm test
 ```
 
 Para publicar: crie um repositório GitHub, envie esta pasta e importe o repositório na Vercel. A cada push na branch principal, a Vercel fará o deploy automaticamente.
 
 > A instância de validação pode usar um snapshot protegido no ambiente da Vercel; os dados operacionais não ficam no repositório.
+
+## MCP de consulta (Streamable HTTP)
+
+URL: `https://dashboard-med-fluency.vercel.app/mcp`.
+
+- `resumo_mensal`: totais publicados, incluindo faturamento geral e métricas do tráfego local.
+- `listar_campanhas`: grupos por público e localidade, com filtros, ordenação e limite.
+- `serie_diaria`: totais por data, com intervalo opcional dentro de um mês.
+
+O MCP é aberto e somente leitura, como a fonte pública do dashboard. Não usa credenciais da Meta ou do Google, não permite escrever nem acessa dados individuais. Somente campos permitidos são retornados; números indisponíveis continuam nulos. O ROAS do tráfego considera receita e gasto das campanhas de localidade; a versão com imposto usa o mesmo gasto acrescido de 12,5%.

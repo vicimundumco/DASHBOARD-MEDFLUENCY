@@ -4,9 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --check api/dashboard.js && node --check public/app.js"
+    "test": "node --check api/dashboard.js && node --check public/app.js && node --test test/mcp.test.js"
   },
   "engines": {
     "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "zod": "4.6.7"
   }
 }
