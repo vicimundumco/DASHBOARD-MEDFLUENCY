@@ -601,6 +601,51 @@ async function publicAppointmentDashboard(month, range) {
   };
 }
 
+function publicSalesByDay(dashboard, sales) {
+  const daily = new Map(dashboard.daily.map(row => [row.date, {...row, revenue:0}]));
+  const salesByDate = new Map();
+  const spendKeysByDate = new Map();
+  const visibleKeys = new Set(dashboard.rows.map(row => row.key));
+  for (const row of dashboard.dailyDetails) {
+    if (!(row.spend > 0) || !visibleKeys.has(row.key)) continue;
+    if (!spendKeysByDate.has(row.date)) spendKeysByDate.set(row.date, new Set());
+    spendKeysByDate.get(row.date).add(row.key);
+  }
+  for (const sale of sales) {
+    if (!daily.has(sale.date)) daily.set(sale.date, {
+      date:sale.date, spend:0, leads:0, impressions:0, linkClicks:0, reach:0,
+      cpl:null, cpc:null, ctr:null, cpm:null, leadRate:null, appointments:null, attendances:null, sales:null, roas:null, revenue:0
+    });
+    if (!salesByDate.has(sale.date)) salesByDate.set(sale.date, []);
+    salesByDate.get(sale.date).push(sale);
+  }
+  const days = [...daily.values()].sort((a,b) => a.date.localeCompare(b.date));
+  const financeRanges = {};
+  for (const day of days) {
+    day.revenue = (salesByDate.get(day.date) || []).reduce((sum,sale) => sum + Math.round(sale.value * 100),0) / 100;
+  }
+  // Monthly views have at most 31 dates. Return only overall period figures, not sales by campaign and day.
+  for (let start = 0; start < days.length; start++) {
+    const spent = new Set(), booked = new Map();
+    let attributed = 0;
+    const range = {};
+    for (let end = start; end < days.length; end++) {
+      const date = days[end].date;
+      for (const key of spendKeysByDate.get(date) || []) {
+        if (!spent.has(key)) { attributed += booked.get(key) || 0; spent.add(key); }
+      }
+      for (const sale of salesByDate.get(date) || []) {
+        const cents = Math.round(sale.value * 100);
+        booked.set(sale.key, (booked.get(sale.key) || 0) + cents);
+        if (spent.has(sale.key)) attributed += cents;
+      }
+      range[date] = attributed / 100;
+    }
+    financeRanges[days[start].date] = range;
+  }
+  return {daily:days, financeRanges};
+}
+
 function mergePublicSales(dashboard, sales) {
   if (!sales.length) return {...dashboard, salesStatus: "no-data"};
   const byKey = new Map();
@@ -623,7 +668,7 @@ function mergePublicSales(dashboard, sales) {
   const attributed = attributedCents / 100;
   const spend = dashboard.totals.spend;
   return {
-    ...dashboard, salesStatus: "live", rows,
+    ...dashboard, ...publicSalesByDay(dashboard, sales), salesStatus: "live", rows,
     totals: {...dashboard.totals, revenue: totalCents / 100, roasRevenue: attributed, roas: spend > 0 ? attributed / spend : null},
     sources: {...dashboard.sources, salesSheet: "Faturamento consolidado"}
   };
