@@ -276,8 +276,8 @@ function renderDailyDetail() {
     .map(row => ({...row, leadShare: ratioPercent(row.leads, dayLeads), leadToAttendanceRate: ratioPercent(row.attendances, row.leads)}));
   const rows = dailyColorSort.value
     ? sortedByColor(filtered, dailyColorSort.value, dailyFavorableFirst, family)
-    : sortedTableRows(filtered, detailTableSort.field || "spend", detailTableSort.field ? detailTableSort.descending : true);
-  updateDetailHeaders(dailyColorSort.value || detailTableSort.field, dailyColorSort.value ? dailyFavorableFirst : detailTableSort.descending, Boolean(dailyColorSort.value));
+    : sortedTableRows(filtered, detailTableSort.field || "spend", detailTableSort.field ? detailTableSort.descending : true, detailTableSort.secondary, detailTableSort.secondaryDescending);
+  updateDetailHeaders(dailyColorSort.value || detailTableSort.field, dailyColorSort.value ? dailyFavorableFirst : detailTableSort.descending, Boolean(dailyColorSort.value), detailTableSort.secondary, detailTableSort.secondaryDescending);
   const isDay = window.start === window.end;
   dailyPeriodSummary.textContent = dailyRangeLabel(window);
   dailyDetailNoteText.textContent = "Localidades com entrega " + (isDay ? "no dia." : "no período.");
@@ -291,7 +291,7 @@ function renderDailyDetail() {
   for (const row of table.rows) {
     if (row.cells.length !== dailyDetailFields.length) continue;
     dailyDetailFields.forEach((field, i) => {
-      row.cells[i].hidden = (publicMode && financeFields.has(field)) || (scopedFields.has(field) && !ruleKeys.includes(field));
+      row.cells[i].hidden = (publicMode && financeFields.has(field)) || (scopedFields.has(field) && !ruleKeys.includes(field) && field !== detailTableSort.field && field !== detailTableSort.secondary);
     });
   }
 }
@@ -413,21 +413,76 @@ function nextColumnSort(field, current, descending) {
   return field === current ? !descending : false;
 }
 
-function sortedTableRows(rows, field, descending) {
+function compareTableRows(first, second, field, descending) {
+  if (!field) return 0;
+  const a = first[field];
+  const b = second[field];
+  const missing = (v) => v == null || (typeof v === "number" && !Number.isFinite(v));
+  if (missing(a)) return missing(b) ? 0 : 1;
+  if (missing(b)) return -1;
+  const comparison = field === "family"
+    ? sortCollator.compare(a, b) || sortCollator.compare(first.location, second.location)
+    : typeof a === "string" && typeof b === "string"
+      ? sortCollator.compare(a, b)
+      : Number(a) - Number(b);
+  return descending ? -comparison : comparison;
+}
+
+function sortedTableRows(rows, field, descending, secondary, secondaryDescending) {
   if (!field) return rows;
-  return [...rows].sort((first, second) => {
-    const a = first[field];
-    const b = second[field];
-    const missing = (v) => v == null || (typeof v === "number" && !Number.isFinite(v));
-    if (missing(a)) return missing(b) ? 0 : 1;
-    if (missing(b)) return -1;
-    const comparison = field === "family"
-      ? sortCollator.compare(a, b) || sortCollator.compare(first.location, second.location)
-      : typeof a === "string" && typeof b === "string"
-        ? sortCollator.compare(a, b)
-        : Number(a) - Number(b);
-    return descending ? -comparison : comparison;
+  return [...rows].sort((a, b) => compareTableRows(a, b, field, descending) ||
+    compareTableRows(a, b, secondary, secondaryDescending));
+}
+
+function bindMultiSort(id, table, fields, state, apply, available) {
+  const form = document.querySelector("#" + id + " form");
+  const primary = form.elements.namedItem("primary");
+  const secondary = form.elements.namedItem("secondary");
+  const firstDirection = form.elements.namedItem("primaryDirection");
+  const secondDirection = form.elements.namedItem("secondaryDirection");
+  const status = form.querySelector('[role="status"]');
+  function sync() {
+    const labels = Array.from(table.tHead.rows[0].cells).map(cell => cell.textContent.trim());
+    const options = fields.map((field, i) => [field, labels[i]]).filter(([field]) => field && available(field));
+    if (state.field && !options.some(([field]) => field === state.field)) state.field = "";
+    if (state.secondary && !options.some(([field]) => field === state.secondary)) state.secondary = "";
+    for (const select of [primary, secondary]) {
+      select.replaceChildren(new Option("Selecione", ""), ...options.map(([field,label]) => new Option(label,field)));
+    }
+    primary.value = state.field || "";
+    secondary.value = state.secondary || "";
+    firstDirection.value = state.descending ? "desc" : "asc";
+    secondDirection.value = state.secondaryDescending ? "desc" : "asc";
+    status.textContent = state.field && state.secondary ? "Ordem aplicada." : "";
+  }
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    if (!primary.value || !secondary.value || primary.value === secondary.value) {
+      status.textContent = "Selecione duas colunas diferentes.";
+      return;
+    }
+    Object.assign(state, {field:primary.value, descending:firstDirection.value === "desc",
+                          secondary:secondary.value, secondaryDescending:secondDirection.value === "desc"});
+    apply();
+    sync();
   });
+  form.addEventListener("reset", event => {
+    event.preventDefault();
+    Object.assign(state,{field:"",descending:false,secondary:"",secondaryDescending:false});
+    apply();
+    sync();
+  });
+  return sync;
+}
+
+function headerSort(field, state, colorOrder) {
+  if (!colorOrder && field === state.secondary) {
+    state.secondaryDescending = !state.secondaryDescending;
+  } else {
+    if (field !== state.field || colorOrder) state.secondary = "";
+    state.descending = colorOrder ? false : nextColumnSort(field, state.field, state.descending);
+    state.field = field;
+  }
 }
 
 function bindColumnSort(table, fields, select) {
@@ -446,10 +501,14 @@ function bindColumnSort(table, fields, select) {
     cell.replaceChildren(button);
   });
 
-  return (field, descending, byColor = false) => {
+  return (field, descending, byColor = false, secondary = "", secondaryDescending = false) => {
     cells.forEach((cell, i) => {
       if (fields[i] && field === fields[i]) cell.setAttribute("aria-sort", byColor ? "other" : descending ? "descending" : "ascending");
       else cell.removeAttribute("aria-sort");
+      if (!byColor && secondary && fields[i] === secondary) {
+        cell.dataset.sortPriority = "2";
+        if (cell.firstElementChild) cell.firstElementChild.dataset.secondaryArrow = secondaryDescending ? "↓ 2" : "↑ 2";
+      } else cell.removeAttribute("data-sort-priority");
     });
   };
 }
@@ -512,14 +571,19 @@ function audienceLabel(family) {
 function campaignIdentity(row, fallback = "") {
   return `<div class="campaign"><strong>${escape(row.location)}</strong>${audienceLabel(row.family)}<span class="campaign-names">${escape(row.campaignNames.join(" · ") || fallback)}</span></div>`;
 }
+const funnelFieldAvailable = (field) =>
+  !financeFields.has(field) || !dashboard?.mode?.startsWith("public-") ||
+    (field !== "sales" && dashboard.salesStatus === "live");
+const dailyFieldAvailable = (field) =>
+  !financeFields.has(field) || !dashboard?.mode?.startsWith("public-");
 function showFunnelColumns() {
-  const publicMode = dashboard?.mode?.startsWith("public-");
+  const officialSales = dashboard?.salesStatus === "live";
   const activeFamilies = funnelFamily.value ? [funnelFamily.value] : familyKeys;
   Array.from(funnelTable.rows).forEach((row) => {
     if (row.cells.length !== funnelFields.length) return;
     funnelFields.forEach((field, i) => {
-      row.cells[i].hidden = (publicMode && financeFields.has(field)) ||
-        (!expandedMetrics && !(dashboard?.mode === "integrated" && ["revenue","roas"].includes(field)) && !coreFields.has(field) && !activeFamilies.some(family => rules[family]?.[field]) && funnelSort.field !== field && !(activeOnly.checked && field === "active"));
+      row.cells[i].hidden = !funnelFieldAvailable(field) ||
+        (!expandedMetrics && !((dashboard?.mode === "integrated" || officialSales) && ["revenue","roas"].includes(field)) && !coreFields.has(field) && !activeFamilies.some(family => rules[family]?.[field]) && funnelSort.field !== field && funnelSort.secondary !== field && !(activeOnly.checked && field === "active"));
     });
   });
 }
@@ -581,7 +645,7 @@ function renderAudience(rows = []) {
 }
 function syncFunnelOrder() {
   const field = colorSort.value;
-  updateFunnelHeaders(field || funnelSort.field, field ? favorableFirst : funnelSort.descending, Boolean(field));
+  updateFunnelHeaders(field || funnelSort.field, field ? favorableFirst : funnelSort.descending, Boolean(field), funnelSort.secondary, funnelSort.secondaryDescending);
   if (dashboard) renderRows();
 }
 colorSort.addEventListener("change", () => {
@@ -644,7 +708,7 @@ function renderRows() {
   const term = search.value.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
   const filtered = dashboard.rows.filter((row) => (!funnelFamily.value || row.family === funnelFamily.value) &&
     (!activeOnly.checked || row.active === true) && normalSearch([row.family, row.location, ...row.campaignNames].join(" ")).includes(term));
-  const rows = colorSort.value ? sortedByColor(filtered, colorSort.value, favorableFirst, funnelFamily.value) : sortedTableRows(filtered, funnelSort.field, funnelSort.descending);
+  const rows = colorSort.value ? sortedByColor(filtered, colorSort.value, favorableFirst, funnelFamily.value) : sortedTableRows(filtered, funnelSort.field, funnelSort.descending, funnelSort.secondary, funnelSort.secondaryDescending);
   const maxLeads = rows.reduce((max, row) => Number.isFinite(row.leads) ? Math.max(max, row.leads) : max, 0);
   exportCsv.disabled = refresh.disabled || rows.length === 0;
   rowCount.textContent = `${rows.length} resultado${rows.length === 1 ? "" : "s"}`;
@@ -664,7 +728,7 @@ exportCsv.addEventListener("click", () => {
   if (exportCsv.disabled) return;
 
   const lines = Array.from(funnelTable.rows, (row) =>
-    Array.from(row.cells).filter((_, i) => !(dashboard.mode?.startsWith("public-") && financeFields.has(funnelFields[i])))
+    Array.from(row.cells).filter((_, i) => funnelFieldAvailable(funnelFields[i]))
       .map((cell) => csvCell((cell.querySelector(".metric-value")?.textContent ?? (cell.querySelector(".campaign") ? [...cell.querySelector(".campaign").children].map((child) => child.textContent).filter(Boolean).join(" · ") : cell.textContent)).trim())).join(";")
   );
   const file = new Blob(["\uFEFF", lines.join("\r\n"), "\r\n"], {
@@ -711,12 +775,14 @@ async function load() {
     if (activeView === "trends") showView("trends");
     document.querySelector("#view-daily").classList.toggle("public-daily", Boolean(dashboard.mode?.startsWith("public-")));
     summaryPeriod.textContent = dashboard.scope || selectedPeriod.textContent;
+    syncFunnelMultiSort();
+    syncDailyMultiSort();
+    syncFunnelOrder();
     renderCards(dashboard.totals);
     renderAudience(dashboard.rows);
     renderDaily();
     renderCampaignSummary(dashboard);
     renderShare();
-    renderRows();
     notice.className = "notice";
     notice.textContent = dashboard.mode === "demo"
       ? "Modo demonstração: métricas simuladas para validar a estrutura."
@@ -725,7 +791,7 @@ async function load() {
       : dashboard.mode === "snapshot"
         ? `Snapshot fechado: ${dashboard.scope}. Meta, vendas, agendamentos e atendimentos consolidados.`
       : dashboard.mode === "public-live-totals"
-        ? "Fontes: Meta Ads e planilhas de agendamentos e atendimentos."
+        ? (dashboard.salesStatus === "live" ? "Fontes: Meta Ads, agendamentos, atendimentos e faturamento líquido." : "Fontes: Meta Ads e planilhas de agendamentos e atendimentos.")
       : dashboard.mode === "public-meta-only"
         ? (dashboard.appointmentStatus === "not-configured"
           ? "Meta Ads ao vivo. Não há planilha oficial de agendamentos para o mês selecionado."
@@ -757,11 +823,11 @@ async function load() {
 
 search.addEventListener("input", () => dashboard && renderRows());
 const updateFunnelHeaders = bindColumnSort(funnelTable, funnelFields, (field) => {
-  funnelSort.descending = colorSort.value ? false : nextColumnSort(field, funnelSort.field, funnelSort.descending);
-  funnelSort.field = field;
+  headerSort(field, funnelSort, colorSort.value);
   colorSort.value = "";
   syncColorControls();
   syncFunnelOrder();
+  syncFunnelMultiSort();
 });
 const updateDailyHeaders = bindColumnSort(dailyRows.closest("table"), [
   "date", "spend", "leads", "cpl", "linkClicks", "cpc", "ctr", "cpm", "leadRate"
@@ -772,11 +838,23 @@ const updateDailyHeaders = bindColumnSort(dailyRows.closest("table"), [
   if (dashboard) renderDaily();
 });
 const updateDetailHeaders = bindColumnSort(dailyDetailRows.closest("table"), dailyDetailFields, (field) => {
-  detailTableSort.descending = dailyColorSort.value ? false : nextColumnSort(field, detailTableSort.field, detailTableSort.descending);
-  detailTableSort.field = field;
+  headerSort(field, detailTableSort, dailyColorSort.value);
   dailyColorSort.value = "";
   if (dashboard) renderDailyDetail();
+  syncDailyMultiSort();
 });
+const syncFunnelMultiSort = bindMultiSort("funnel-multi-sort", funnelTable, funnelFields, funnelSort, () => {
+  colorSort.value = "";
+  syncColorControls();
+  syncFunnelOrder();
+}, funnelFieldAvailable);
+const syncDailyMultiSort = bindMultiSort("daily-multi-sort", dailyDetailRows.closest("table"), dailyDetailFields, detailTableSort, () => {
+  dailyColorSort.value = "";
+  if (dashboard) renderDailyDetail();
+}, dailyFieldAvailable);
+syncFunnelMultiSort();
+syncDailyMultiSort();
+
 previousYear.addEventListener("click", () => {
   year -= 1;
   renderTimeline();
