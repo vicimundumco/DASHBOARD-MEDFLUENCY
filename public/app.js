@@ -26,7 +26,8 @@ const dailyPeriodMenu = document.querySelector("#daily-period-menu");
 const dailyPeriodSummary = document.querySelector("#daily-period-summary");
 const dailyRangeButtons = document.querySelectorAll("[data-daily-range]");
 const dailyRangeApply = document.querySelector("#daily-range-apply");
-let selectedDailyRange = "custom";
+let selectedDailyRange = "7";
+let dailyExpanded = false;
 const dailyDetailNoteText = document.querySelector("#daily-detail-note-text");
 const dailyFamily = document.querySelector("#daily-family");
 const dailySearch = document.querySelector("#daily-search");
@@ -186,6 +187,7 @@ function selectedDailyWindow() {
   const days = (dashboard?.daily || []).map((row) => row.date).sort();
   const fallback = days.at(-1) || "";
   const range = Number(selectedDailyRange);
+  if (!fallback) return {start:"",end:"",range,dates:[]};
   let start;
   let end;
   if (selectedDailyRange === "custom") {
@@ -238,8 +240,8 @@ function dailyRangeLabel(window) {
   const format = (date) => date ? new Date(date + "T12:00:00").toLocaleDateString("pt-BR") : "—";
   const dates = "De " + format(window.start) + " até " + format(window.end);
   if (selectedDailyRange === "custom") return dates;
-  if (window.range === 1) return "Hoje · " + dates;
-  if (window.range === 2) return "Ontem · " + dates;
+  if (window.range === 1) return "Último dia · " + dates;
+  if (window.range === 2) return "Dia anterior · " + dates;
   const actualDays = Math.round((new Date(window.end + "T12:00:00Z") - new Date(window.start + "T12:00:00Z")) / 86400000) + 1;
   return (actualDays < window.range ? "Até " : "Últimos ") + window.range + " dias · " + dates;
 }
@@ -262,6 +264,23 @@ function syncDailyRuleControls(family) {
   return keys;
 }
 
+const dailyCoreFields = new Set(["family","spend","leads","cpl","appointments","attendances"]);
+function renderDailySummary(rows, grouped) {
+  const spend = sumMetric(rows, "spend");
+  const leads = sumMetric(rows, "leads");
+  const appointments = sumMetric(rows, "appointments");
+  const attendances = sumMetric(rows, "attendances");
+  const values = [
+    ["Investimento", amount(spend), "Meta Ads"],
+    ["Leads", count(leads), "Meta Ads"],
+    ["CPL", cost(leads && spend != null ? spend / leads : null), "Investimento ÷ leads"],
+    ["Agendamentos", count(appointments), "Registros no período"],
+    ["Atendimentos", count(attendances), "Registros no período"]
+  ];
+  document.querySelector("#daily-summary").innerHTML =
+    values.map(([label,value,desc]) => `<article class="card"><p>${label}</p><strong>${value}</strong><small>${value === "—" ? "Sem dados" : desc}</small></article>`).join("") +
+    `<p class="panel-caption">${grouped ? "Resumo dos filtros de público e busca." : "Totais gerais do período."} As contagens de agendamentos e atendimentos são somas diárias.</p>`;
+}
 function renderDailyDetail() {
   const window = selectedDailyWindow();
   const family = dailyFamily.value;
@@ -274,24 +293,27 @@ function renderDailyDetail() {
     .filter((row) => !family || row.family === family)
     .filter((row) => normalSearch([row.family, row.location, ...row.campaignNames].join(" ")).includes(term))
     .map(row => ({...row, leadShare: ratioPercent(row.leads, dayLeads), leadToAttendanceRate: ratioPercent(row.attendances, row.leads)}));
+  renderDailySummary(family || term ? filtered : (dashboard?.daily || []).filter(row => dates.has(row.date)), Boolean(family || term));
+  dailyRangeButtons.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.dailyRange === selectedDailyRange)));
   const rows = dailyColorSort.value
     ? sortedByColor(filtered, dailyColorSort.value, dailyFavorableFirst, family)
     : sortedTableRows(filtered, detailTableSort.field || "spend", detailTableSort.field ? detailTableSort.descending : true, detailTableSort.secondary, detailTableSort.secondaryDescending);
   updateDetailHeaders(dailyColorSort.value || detailTableSort.field, dailyColorSort.value ? dailyFavorableFirst : detailTableSort.descending, Boolean(dailyColorSort.value), detailTableSort.secondary, detailTableSort.secondaryDescending);
   const isDay = window.start === window.end;
-  dailyPeriodSummary.textContent = dailyRangeLabel(window);
-  dailyDetailNoteText.textContent = "Localidades com entrega " + (isDay ? "no dia." : "no período.");
+  dailyPeriodSummary.textContent = "Datas personalizadas";
+  dailyDetailNoteText.textContent = "As cores de CPL seguem as faixas de cada público.";
+  if (!window.start) dailyDetailNoteText.textContent = "Sem dados diários para o mês selecionado.";
   dailyDetailPeriod.textContent = window.start && window.end
     ? dailyRangeLabel(window) + " · " + rows.length + " localidade" + (rows.length === 1 ? "" : "s") + " com entrega"
     : "Sem dados para este período.";
   dailyDetailRows.innerHTML = rows.length ? `${rows.map((row) => `<tr><td>${campaignIdentity(row)}</td><td><span class="badge active">${isDay ? "Rodou no dia" : "Rodou no período"}</span></td>${dailyDetailFields.slice(2,14).map(key => metricCell(row,key)).join("")}<td>${count(row.sales)}</td><td>${amount(row.revenue)}</td><td>${row.roas == null ? "—" : `${row.roas.toFixed(2)}x`}</td></tr>`).join("")}${dailyTotalRow(rows, isDay ? "do dia" : "do período")}` : '<tr><td colspan="17">Nenhuma localidade com entrega para este filtro.</td></tr>';
   const publicMode = dashboard?.mode?.startsWith("public-");
-  const scopedFields = new Set(["leadShare", "leadToAttendanceRate", ...(publicMode ? ["appointments","attendances"] : [])]);
+
   const table = dailyDetailRows.closest("table");
   for (const row of table.rows) {
     if (row.cells.length !== dailyDetailFields.length) continue;
     dailyDetailFields.forEach((field, i) => {
-      row.cells[i].hidden = (publicMode && financeFields.has(field)) || (scopedFields.has(field) && !ruleKeys.includes(field) && field !== detailTableSort.field && field !== detailTableSort.secondary);
+      row.cells[i].hidden = (publicMode && financeFields.has(field)) || (!dailyExpanded && !dailyCoreFields.has(field) && !ruleKeys.includes(field) && field !== detailTableSort.field && field !== detailTableSort.secondary);
     });
   }
 }
@@ -413,10 +435,17 @@ function nextColumnSort(field, current, descending) {
   return field === current ? !descending : false;
 }
 
+const displayedTwoDecimals = new Set(["cpl","cpc","cpm","ctr","leadRate","leadToAttendanceRate","leadShare"]);
+function sortableValue(record, field) {
+  const value = record[field];
+  if (Number.isFinite(value) && displayedTwoDecimals.has(field)) return Number(roundedCpl.format(value));
+  if (Number.isFinite(value) && field === "roas") return Number(value.toFixed(2));
+  return value;
+}
 function compareTableRows(first, second, field, descending) {
   if (!field) return 0;
-  const a = first[field];
-  const b = second[field];
+  const a = sortableValue(first, field);
+  const b = sortableValue(second, field);
   const missing = (v) => v == null || (typeof v === "number" && !Number.isFinite(v));
   if (missing(a)) return missing(b) ? 0 : 1;
   if (missing(b)) return -1;
@@ -453,19 +482,24 @@ function bindMultiSort(id, table, fields, state, apply, available) {
     secondary.value = state.secondary || "";
     firstDirection.value = state.descending ? "desc" : "asc";
     secondDirection.value = state.secondaryDescending ? "desc" : "asc";
-    status.textContent = state.field && state.secondary ? "Ordem aplicada." : "";
+    status.textContent = state.field && state.secondary ? "2 critérios ativos." : state.field ? "1 critério ativo." : "";
   }
-  form.addEventListener("submit", event => {
-    event.preventDefault();
-    if (!primary.value || !secondary.value || primary.value === secondary.value) {
-      status.textContent = "Selecione duas colunas diferentes.";
+  function commitOrder() {
+    if (secondary.value && (!primary.value || primary.value === secondary.value)) {
+      status.textContent = "Escolha duas colunas diferentes.";
       return;
     }
     Object.assign(state, {field:primary.value, descending:firstDirection.value === "desc",
                           secondary:secondary.value, secondaryDescending:secondDirection.value === "desc"});
     apply();
-    sync();
+    status.textContent = state.field && state.secondary ? "2 critérios ativos." : state.field ? "1 critério ativo." : "";
+  }
+  primary.addEventListener("change", () => {
+    if (primary.value === secondary.value || !primary.value) secondary.value = "";
+    commitOrder();
   });
+  for (const input of [secondary, firstDirection, secondDirection]) input.addEventListener("change", commitOrder);
+  form.addEventListener("submit", event => { event.preventDefault(); commitOrder(); });
   form.addEventListener("reset", event => {
     event.preventDefault();
     Object.assign(state,{field:"",descending:false,secondary:"",secondaryDescending:false});
@@ -770,6 +804,11 @@ async function load() {
     };
     activeOnly.disabled = ["historical", "snapshot", "demo"].includes(dashboard.mode);
     if (activeOnly.disabled) activeOnly.checked = false;
+    if (loadedMonth !== month) {
+      dailyStart.value = "";
+      dailyEnd.value = "";
+      selectedDailyDate = "";
+    }
     loadedMonth = month;
     trendMonth = "";
     if (activeView === "trends") showView("trends");
@@ -905,5 +944,11 @@ dailyColorDirection.addEventListener("click", () => {
   renderDailyDetail();
 });
 dailySearch.addEventListener("input", renderDailyDetail);
+document.querySelector("#daily-more-metrics").addEventListener("click", event => {
+  dailyExpanded = !dailyExpanded;
+  event.currentTarget.setAttribute("aria-pressed", String(dailyExpanded));
+  event.currentTarget.textContent = dailyExpanded ? "Menos métricas" : "Mais métricas";
+  renderDailyDetail();
+});
 refresh.addEventListener("click", load);
 load();
