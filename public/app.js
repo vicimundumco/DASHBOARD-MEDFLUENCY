@@ -145,8 +145,15 @@ function dailyTotalRow(rows, scope = "do dia") {
   const totals = totalsForRows(rows);
   return `<tr class="total-row"><td>${totalIdentity(rows, scope)}</td><td>—</td><td>${amount(totals.spend)}</td><td>${count(totals.leads)}</td><td>—</td><td>${cost(totals.cpl)}</td><td>${count(totals.linkClicks)}</td><td>${cost(totals.cpc)}</td><td>${percent(totals.ctr)}</td><td>${cost(totals.cpm)}</td><td>${percent(totals.leadRate)}</td><td>${count(totals.appointments)}</td><td>${count(totals.attendances)}</td><td>${percent(totals.leadToAttendanceRate)}</td><td>${count(totals.sales)}</td><td>${amount(totals.revenue)}</td><td>${totals.roas == null ? "—" : `${totals.roas.toFixed(2)}x`}</td></tr>`;
 }
+const mediaTaxRate = 0.125;
+function roasIncludingMediaTax(roas, spend) {
+  if (!Number.isFinite(roas) || !Number.isFinite(spend) || spend <= 0) return null;
+  return roas / (1 + mediaTaxRate);
+}
+
 function renderCards(totals) {
   const roas = totals.roas ?? (totals.spend > 0 && totals.revenue != null ? totals.revenue / totals.spend : null);
+  const roasWithTax = roasIncludingMediaTax(roas, totals.spend);
   const leadToAttendance = ratioPercent(totals.attendances, totals.leads);
   const metricCards = [
     ["Investimento", amount(totals.spend), "Meta Ads"],
@@ -160,6 +167,7 @@ function renderCards(totals) {
   if (totals.revenue != null) {
     metricCards.push(["Faturamento líquido", amount(totals.revenue), "Total da base comercial"]);
     metricCards.push(["ROAS", roas == null ? "—" : `${decimal(roas)}x`, "Receita vinculada a campanhas com gasto ÷ investimento"]);
+    metricCards.push(["ROAS com imposto", roasWithTax == null ? "—" : `${decimal(roasWithTax)}x`, `Gasto geral + 12,5%: ${cost(totals.spend * (1 + mediaTaxRate))}`]);
   }
   cards.innerHTML = metricCards.map(([label, value, detail]) => `<article class="card"><p>${label}</p><strong>${value}</strong><small>${value === "—" ? "Sem dados no período" : detail}</small></article>`).join("");
 }
