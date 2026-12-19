@@ -601,26 +601,35 @@ async function publicAppointmentDashboard(month, range) {
   };
 }
 
-function publicSalesByDay(dashboard, sales) {
-  const daily = new Map(dashboard.daily.map(row => [row.date, {...row, revenue:0}]));
-  const salesByDate = new Map();
-  const spendKeysByDate = new Map();
+// Catalog audited against the locality names in the dashboard’s 2026 campaigns.
+// Unknown/mixed/national labels are not treated as campaign locality attribution.
+const trafficLocalities = new Set("APARECIDA GOIANIA|APUCARANA|ARACAJU|ARAPONGAS|ATIBAIA|BAHIA SITE|BALNEARIO CAMBORIU|BELO HORIZONTE|BOTUCATU|BRAGANCA PAULISTA|BRASILIA|CACHOEIRO ITAPEMIRIM|CAMPINAS R|CAMPINAS|CAMPO GRANDE|CAMPOS DOS GOYTACAZES|CASCAVEL|CAXIAS SUL TESTE2|CAXIAS SUL|CUIABA|CURITIBA|DISTRITO FEDERAL SITE|FEIRA SANTANA|FLORIANOPOLIS|FLORIDA|FORTALEZA|FOZ IGUACU WHATSSAPP|FRANCA|GOIANIA|GOIAS|GOVERNADOR VALADARES|GUARULHOS|JABOTICABAL|JOAO PESSOA|JOINVILLE|JUIZ FORA|LONDRINA REGIAO|LONDRINA|MACEIO|MANAUS|MARINGA|MONTES CLAROS|NATAL|PORTO ALEGRE|PRAIA GRANDE SP|RECIFE|RIBEIRAO PRETO R|RIBEIRAO PRETO REGIAO|RIBEIRAO PRETO|RIO JANEIRO|RONDONIA|SALVADOR SITE|SALVADOR|SANTA CATARINA SITE|SANTOS|SAO LUIS|SAO PAULO|SERTAOZINHO|SOROCABA R|SOROCABA|TERESINA|UBERLANDIA REGIAO|VALE ITAJAI|VILA VELHA|VITORIA".split("|"));
+const knownTrafficKeys = new Set("SAUDE|APARECIDA GOIANIA;MEDICOS|APUCARANA;MEDICOS|ARACAJU;MEDICOS|ARAPONGAS;MEDICOS|ATIBAIA;MEDICOS|BAHIA SITE;MEDICOS|BALNEARIO CAMBORIU;MEDICOS|BELO HORIZONTE;SAUDE|BELO HORIZONTE;MEDICOS|BOTUCATU;MEDICOS|BRAGANCA PAULISTA;SAUDE|BRASILIA;MEDICOS|BRASILIA;MEDICOS|CACHOEIRO ITAPEMIRIM;MEDICOS|CAMPINAS R;MEDICOS|CAMPINAS;SAUDE|CAMPO GRANDE;SAUDE|CAMPOS DOS GOYTACAZES;MEDICOS|CASCAVEL;SAUDE|CAXIAS SUL TESTE2;SAUDE|CAXIAS SUL;MEDICOS|CUIABA;MEDICOS|CURITIBA;SAUDE|CURITIBA;MEDICOS|DISTRITO FEDERAL SITE;MEDICOS|FEIRA SANTANA;MEDICOS|FLORIANOPOLIS;MEDICOS|FLORIDA;MEDICOS|FORTALEZA;MEDICOS|FOZ IGUACU WHATSSAPP;MEDICOS|FRANCA;MEDICOS|GOIANIA;MEDICOS|GOIAS;MEDICOS|GOVERNADOR VALADARES;SAUDE|GUARULHOS;MEDICOS|JABOTICABAL;MEDICOS|JOAO PESSOA;MEDICOS|JOINVILLE;SAUDE|JOINVILLE;MEDICOS|JUIZ FORA;MEDICOS|LONDRINA REGIAO;MEDICOS|LONDRINA;MEDICOS|MACEIO;MEDICOS|MANAUS;MEDICOS|MARINGA;SAUDE|MONTES CLAROS;MEDICOS|NATAL;SAUDE|PORTO ALEGRE;SAUDE|PRAIA GRANDE SP;MEDICOS|RECIFE;SAUDE|RECIFE;MEDICOS|RIBEIRAO PRETO R;MEDICOS|RIBEIRAO PRETO REGIAO;SAUDE|RIBEIRAO PRETO;MEDICOS|RIBEIRAO PRETO;SAUDE|RIO JANEIRO;MEDICOS|RIO JANEIRO;MEDICOS|RONDONIA;MEDICOS|SALVADOR SITE;SAUDE|SALVADOR;MEDICOS|SALVADOR;MEDICOS|SANTA CATARINA SITE;MEDICOS|SANTOS;MEDICOS|SAO LUIS;SAUDE|SAO PAULO;MEDICOS|SAO PAULO;MEDICOS|SERTAOZINHO;MEDICOS|SOROCABA R;MEDICOS|SOROCABA;MEDICOS|TERESINA;MEDICOS|UBERLANDIA REGIAO;MEDICOS|VALE ITAJAI;SAUDE|VALE ITAJAI;SAUDE|VILA VELHA;MEDICOS|VITORIA;SAUDE|VITORIA".split(";"));
+const isLocalTrafficCampaign = (row) => Boolean(row.campaignNames?.length && trafficLocalities.has(row.location));
+
+function publicSalesByDay(dashboard, sales, localKeys, salesTrafficKeys) {
   const campaignByKey = new Map(dashboard.rows.map(row => [row.key,row]));
-  const visibleKeys = new Set(campaignByKey.keys());
-  const details = new Map(dashboard.dailyDetails.map(row => [`${row.date}|${row.key}`, {...row, revenue:0}]));
-  const detailCents = new Map();
-  for (const row of dashboard.dailyDetails) {
-    if (!(row.spend > 0) || !visibleKeys.has(row.key)) continue;
-    if (!spendKeysByDate.has(row.date)) spendKeysByDate.set(row.date, new Set());
-    spendKeysByDate.get(row.date).add(row.key);
-  }
-  for (const sale of sales) {
-    if (!daily.has(sale.date)) daily.set(sale.date, {
-      date:sale.date, spend:0, leads:0, impressions:0, linkClicks:0, reach:0,
-      cpl:null, cpc:null, ctr:null, cpm:null, leadRate:null, appointments:null, attendances:null, sales:null, roas:null, revenue:0
+  const daily = new Map(dashboard.daily.map(row => [row.date, {...row, revenue:0, trafficRevenue:0, trafficSpend:0}]));
+  const ensure = (date) => {
+    if (!daily.has(date)) daily.set(date, {
+      date, spend:0, leads:0, impressions:0, linkClicks:0, reach:0,
+      cpl:null, cpc:null, ctr:null, cpm:null, leadRate:null, appointments:null, attendances:null, sales:null,
+      revenue:0, trafficRevenue:0, trafficSpend:0, roas:null
     });
-    if (!salesByDate.has(sale.date)) salesByDate.set(sale.date, []);
-    salesByDate.get(sale.date).push(sale);
+    return daily.get(date);
+  };
+  const details = new Map(dashboard.dailyDetails.map(row => {
+    const local = localKeys.has(row.key);
+    if (local) ensure(row.date).trafficSpend += row.spend || 0;
+    return [`${row.date}|${row.key}`, {...row, isLocalTraffic:local, revenue:0, trafficRevenue:local ? 0 : null}];
+  }));
+  const dailyCents = new Map(), localCents = new Map(), detailCents = new Map();
+  for (const sale of sales) {
+    ensure(sale.date);
+    const cents = Math.round(sale.value * 100);
+    dailyCents.set(sale.date, (dailyCents.get(sale.date) || 0) + cents);
+    const local = localKeys.has(sale.key);
+    if (salesTrafficKeys.has(sale.key)) localCents.set(sale.date, (localCents.get(sale.date) || 0) + cents);
     const campaign = campaignByKey.get(sale.key);
     if (!campaign) continue;
     const id = `${sale.date}|${sale.key}`;
@@ -628,66 +637,49 @@ function publicSalesByDay(dashboard, sales) {
       date:sale.date, key:campaign.key, family:campaign.family, location:campaign.location,
       campaignNames:campaign.campaignNames, accounts:campaign.accounts,
       spend:0, leads:0, impressions:0, linkClicks:0, reach:0, appointments:null, attendances:null,
-      sales:null, revenue:0, roas:null
+      sales:null, isLocalTraffic:local, revenue:0, trafficRevenue:local ? 0 : null
     });
-    detailCents.set(id, (detailCents.get(id) || 0) + Math.round(sale.value * 100));
+    detailCents.set(id, (detailCents.get(id) || 0) + cents);
   }
-  const days = [...daily.values()].sort((a,b) => a.date.localeCompare(b.date));
-  const financeRanges = {};
-  for (const day of days) {
-    day.revenue = (salesByDate.get(day.date) || []).reduce((sum,sale) => sum + Math.round(sale.value * 100),0) / 100;
+  for (const day of daily.values()) {
+    day.revenue = (dailyCents.get(day.date) || 0) / 100;
+    day.trafficRevenue = (localCents.get(day.date) || 0) / 100;
+    day.roas = day.trafficSpend > 0 ? day.trafficRevenue / day.trafficSpend : null;
   }
-  // Monthly views have at most 31 dates. Calculate attributed totals for each date range.
-  for (let start = 0; start < days.length; start++) {
-    const spent = new Set(), booked = new Map();
-    let attributed = 0;
-    const range = {};
-    for (let end = start; end < days.length; end++) {
-      const date = days[end].date;
-      for (const key of spendKeysByDate.get(date) || []) {
-        if (!spent.has(key)) { attributed += booked.get(key) || 0; spent.add(key); }
-      }
-      for (const sale of salesByDate.get(date) || []) {
-        const cents = Math.round(sale.value * 100);
-        booked.set(sale.key, (booked.get(sale.key) || 0) + cents);
-        if (spent.has(sale.key)) attributed += cents;
-      }
-      range[date] = attributed / 100;
-    }
-    financeRanges[days[start].date] = range;
-  }
-  for (const [id, cents] of detailCents) details.get(id).revenue = cents / 100;
-  const dailyDetails = [...details.values()].map(row => ({
-    ...row, sales:null, roas:row.spend > 0 ? row.revenue / row.spend : null
-  }));
-  return {daily:days, dailyDetails, financeRanges};
+  const dailyDetails = [...details.entries()].map(([id,row]) => {
+    const revenue = (detailCents.get(id) || 0) / 100;
+    return {...row, sales:null, revenue, trafficRevenue:row.isLocalTraffic ? revenue : null,
+      roas:row.isLocalTraffic && row.spend > 0 ? revenue / row.spend : null};
+  });
+  return {daily:[...daily.values()].sort((a,b) => a.date.localeCompare(b.date)), dailyDetails};
 }
 
 function mergePublicSales(dashboard, sales) {
   if (!sales.length) return {...dashboard, salesStatus: "no-data"};
+  const localKeys = new Set(dashboard.rows.filter(isLocalTrafficCampaign).map(row => row.key));
+  const salesTrafficKeys = new Set([...knownTrafficKeys, ...localKeys]);
   const byKey = new Map();
-  let totalCents = 0;
+  let totalCents = 0, trafficCents = 0;
   for (const sale of sales) {
     const cents = Math.round(sale.value * 100);
     totalCents += cents;
+    if (salesTrafficKeys.has(sale.key)) trafficCents += cents;
     byKey.set(sale.key, (byKey.get(sale.key) || 0) + cents);
   }
-  let attributedCents = 0;
-  // Only project finance values onto groups already present in the public dashboard.
-  // Unmatched amounts are included in total revenue, never disclosed as individual rows.
+  let trafficSpend = 0;
   const rows = dashboard.rows.map(row => {
-    const cents = byKey.get(row.key) || 0;
-    const matched = Number.isFinite(row.spend) && row.spend > 0;
-    if (matched) attributedCents += cents;
-    const revenue = cents / 100;
-    return {...row, revenue, roasRevenue: matched ? revenue : 0, roas: matched ? revenue / row.spend : null};
+    const revenue = (byKey.get(row.key) || 0) / 100;
+    const isLocalTraffic = localKeys.has(row.key);
+    if (isLocalTraffic) trafficSpend += row.spend || 0;
+    return {...row, isLocalTraffic, revenue, trafficRevenue:isLocalTraffic ? revenue : null,
+      roas:isLocalTraffic && row.spend > 0 ? revenue / row.spend : null};
   });
-  const attributed = attributedCents / 100;
-  const spend = dashboard.totals.spend;
+  const trafficRevenue = trafficCents / 100;
   return {
-    ...dashboard, ...publicSalesByDay(dashboard, sales), salesStatus: "live", rows,
-    totals: {...dashboard.totals, revenue: totalCents / 100, roasRevenue: attributed, roas: spend > 0 ? attributed / spend : null},
-    sources: {...dashboard.sources, salesSheet: "Faturamento consolidado"}
+    ...dashboard, ...publicSalesByDay(dashboard, sales, localKeys, salesTrafficKeys), salesStatus:"live", rows,
+    totals:{...dashboard.totals, revenue:totalCents / 100, trafficRevenue, trafficSpend,
+      roasRevenue:trafficRevenue, roas:trafficSpend > 0 ? trafficRevenue / trafficSpend : null},
+    sources:{...dashboard.sources, salesSheet:"Faturamento consolidado"}
   };
 }
 
