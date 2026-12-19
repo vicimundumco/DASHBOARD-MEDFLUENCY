@@ -121,15 +121,18 @@ function totalsForRows(rows) {
     revenue: sumMetric(rows, "revenue"),
     roasRevenue: sumMetric(rows.map(row => ({roasRevenue: row.roasRevenue ?? (Number.isFinite(row.revenue) && row.spend > 0 ? row.revenue : null)})), "roasRevenue")
   };
+  const localScoped = rows.some(row => typeof row.isLocalTraffic === "boolean");
+  const trafficSpend = localScoped ? (sumMetric(rows.filter(row => row.isLocalTraffic), "spend") ?? 0) : totals.spend;
+  const trafficRevenue = localScoped ? (sumMetric(rows, "trafficRevenue") ?? 0) : totals.roasRevenue;
   return {
-    ...totals,
+    ...totals, trafficSpend, trafficRevenue,
     cpl: totals.leads ? totals.spend / totals.leads : null,
     cpc: totals.linkClicks ? totals.spend / totals.linkClicks : null,
     ctr: ratioPercent(totals.linkClicks, totals.impressions),
     cpm: totals.impressions ? (totals.spend / totals.impressions) * 1000 : null,
     leadRate: ratioPercent(totals.leads, totals.linkClicks),
     leadToAttendanceRate: ratioPercent(totals.attendances, totals.leads),
-    roas: totals.spend > 0 && totals.roasRevenue != null ? totals.roasRevenue / totals.spend : null
+    roas: trafficSpend > 0 && trafficRevenue != null ? trafficRevenue / trafficSpend : null
   };
 }
 
@@ -144,7 +147,7 @@ function monthlyTotalRow(rows) {
 
 function dailyTotalRow(rows, scope = "do dia") {
   const totals = totalsForRows(rows);
-  const withTax = roasIncludingMediaTax(totals.roas, totals.spend);
+  const withTax = roasIncludingMediaTax(totals.roas, totals.trafficSpend);
   return `<tr class="total-row"><td>${totalIdentity(rows, scope)}</td><td>—</td><td>${amount(totals.spend)}</td><td>${count(totals.leads)}</td><td>—</td><td>${cost(totals.cpl)}</td><td>${count(totals.linkClicks)}</td><td>${cost(totals.cpc)}</td><td>${percent(totals.ctr)}</td><td>${cost(totals.cpm)}</td><td>${percent(totals.leadRate)}</td><td>${count(totals.appointments)}</td><td>${count(totals.attendances)}</td><td>${percent(totals.leadToAttendanceRate)}</td><td>${count(totals.sales)}</td><td>${amount(totals.revenue)}</td><td>${totals.roas == null ? "—" : `${totals.roas.toFixed(2)}x`}</td><td>${withTax == null ? "—" : `${decimal(withTax)}x`}</td></tr>`;
 }
 const mediaTaxRate = 0.125;
@@ -157,17 +160,19 @@ function renderMetricCard([label,value,detail]) {
   return `<article class="card"><p>${label}</p><strong>${value}</strong><small>${value === "—" ? "Sem dados no período" : detail}</small></article>`;
 }
 
-function renderRoasPair(roas, withTax, spend) {
+function renderRoasPair(roas, withTax, spend, localScoped = false) {
   const asRatio = value => value == null ? "—" : `${decimal(value)}x`;
   return `<div class="roas-pair" aria-label="Comparação de ROAS">${[
-    ["ROAS", asRatio(roas), "Receita atribuída ÷ gasto"],
-    ["ROAS com imposto", asRatio(withTax), `Gasto + 12,5%: ${cost(spend * (1 + mediaTaxRate))}`]
+    [localScoped ? "ROAS do tráfego" : "ROAS", asRatio(roas), localScoped ? "Receita local ÷ gasto local" : "Receita atribuída ÷ gasto"],
+    [localScoped ? "ROAS do tráfego com imposto" : "ROAS com imposto", asRatio(withTax), `${localScoped ? "Gasto local" : "Gasto"} + 12,5%: ${cost(spend * (1 + mediaTaxRate))}`]
   ].map(renderMetricCard).join("")}</div>`;
 }
 
 function renderCards(totals) {
-  const roas = totals.roas ?? (totals.spend > 0 && totals.revenue != null ? totals.revenue / totals.spend : null);
-  const roasWithTax = roasIncludingMediaTax(roas, totals.spend);
+  const trafficScoped = totals.trafficSpend != null;
+  const financeSpend = trafficScoped ? totals.trafficSpend : totals.spend;
+  const roas = trafficScoped ? totals.roas : totals.roas ?? (totals.spend > 0 && totals.revenue != null ? totals.revenue / totals.spend : null);
+  const roasWithTax = roasIncludingMediaTax(roas, financeSpend);
   const leadToAttendance = ratioPercent(totals.attendances, totals.leads);
   const metricCards = [
     ["Investimento", amount(totals.spend), "Meta Ads"],
@@ -178,9 +183,12 @@ function renderCards(totals) {
     ["Atendimentos / leads", percent(leadToAttendance), "Proporção entre os totais do mês"]
   ];
   if (totals.sales != null) metricCards.push(["Vendas", count(totals.sales), "Base comercial"]);
-  if (totals.revenue != null) metricCards.push(["Faturamento líquido", amount(totals.revenue), "Total da base comercial"]);
+  if (totals.revenue != null) {
+    metricCards.push(["Faturamento geral", amount(totals.revenue), "Todas as fontes, inclusive sem origem"]);
+    if (trafficScoped) metricCards.push(["Faturamento do tráfego", amount(totals.trafficRevenue), "Só campanhas de localidade"]);
+  }
   cards.innerHTML = metricCards.map(renderMetricCard).join("") +
-    (totals.revenue != null ? renderRoasPair(roas, roasWithTax, totals.spend) : "");
+    (totals.revenue != null ? renderRoasPair(roas, roasWithTax, financeSpend, trafficScoped) : "");
 }
 
 function dailyValue(row, metric) {
@@ -228,12 +236,12 @@ function selectedDailyWindow() {
 
 function aggregateDailyDetails(entries) {
   const groups = new Map();
-  const metrics = ["spend", "leads", "linkClicks", "impressions", "reach", "appointments", "attendances", "sales", "revenue"];
+  const metrics = ["spend", "leads", "linkClicks", "impressions", "reach", "appointments", "attendances", "sales", "revenue", "trafficRevenue"];
   entries.forEach((entry) => {
-    const current = groups.get(entry.key) || { ...entry, campaignNames: [], spend: 0, leads: 0, linkClicks: 0, impressions: 0, reach: 0, appointments: null, attendances: null, sales: null, revenue: null };
+    const current = groups.get(entry.key) || { ...entry, campaignNames: [], spend: 0, leads: 0, linkClicks: 0, impressions: 0, reach: 0, appointments: null, attendances: null, sales: null, revenue: null, trafficRevenue: null };
     metrics.forEach((metric) => {
       if (!Number.isFinite(entry[metric])) return;
-      if (["appointments", "attendances", "sales", "revenue"].includes(metric) && current[metric] == null) current[metric] = 0;
+      if (["appointments", "attendances", "sales", "revenue", "trafficRevenue"].includes(metric) && current[metric] == null) current[metric] = 0;
       current[metric] += entry[metric];
     });
     entry.campaignNames.forEach((name) => { if (!current.campaignNames.includes(name)) current.campaignNames.push(name); });
@@ -242,8 +250,8 @@ function aggregateDailyDetails(entries) {
   return [...groups.values()].map((row) => ({
     ...row, cpl: row.leads ? row.spend / row.leads : null, cpc: row.linkClicks ? row.spend / row.linkClicks : null,
     ctr: ratioPercent(row.linkClicks, row.impressions), cpm: row.impressions ? (row.spend / row.impressions) * 1000 : null,
-    leadRate: ratioPercent(row.leads, row.linkClicks), roas: row.spend > 0 && row.revenue != null ? row.revenue / row.spend : null,
-    roasWithTax: row.spend > 0 && row.revenue != null ? row.revenue / (row.spend * (1 + mediaTaxRate)) : null
+    leadRate: ratioPercent(row.leads, row.linkClicks), roas: row.isLocalTraffic !== false && row.spend > 0 && row.revenue != null ? row.revenue / row.spend : null,
+    roasWithTax: row.isLocalTraffic !== false && row.spend > 0 && row.revenue != null ? row.revenue / (row.spend * (1 + mediaTaxRate)) : null
   }));
 }
 
@@ -289,17 +297,22 @@ function renderDailySummary(rows, allDates, attributedRows, window, grouped) {
     ["Atendimentos", count(attendances), "Registros no período"]
   ];
   const financeAvailable = dailyHasFinance();
-  const aggregateOnly = dashboard?.salesStatus === "live" && !grouped;
-  const revenue = sumMetric(aggregateOnly ? allDates : rows, "revenue");
-  const financeSpend = aggregateOnly ? sumMetric(allDates, "spend") : spend;
-  const revenueForRoas = aggregateOnly
-    ? dashboard.financeRanges?.[window.dates[0]]?.[window.dates.at(-1)]
+  const localScoped = dashboard?.salesStatus === "live";
+  const revenue = sumMetric(grouped ? rows : allDates, "revenue");
+  const financeSpend = localScoped
+    ? (grouped ? sumMetric(attributedRows.filter(row => row.isLocalTraffic), "spend") ?? 0 : sumMetric(allDates, "trafficSpend"))
+    : spend;
+  const revenueForRoas = localScoped
+    ? (grouped ? sumMetric(attributedRows,"trafficRevenue") ?? 0 : sumMetric(allDates,"trafficRevenue"))
     : sumMetric(attributedRows.filter(row => row.spend > 0), "revenue") ?? 0;
   const roas = financeAvailable && financeSpend > 0 && revenue != null && revenueForRoas != null ? revenueForRoas / financeSpend : null;
-  if (financeAvailable) values.push(["Faturamento líquido", amount(revenue), "Receita do período"]);
+  if (financeAvailable) {
+    values.push([grouped ? "Faturamento no filtro" : "Faturamento geral", amount(revenue), grouped ? "Campanhas selecionadas" : "Todas as fontes, inclusive sem origem"]);
+    if (localScoped) values.push(["Faturamento do tráfego", amount(revenueForRoas), "Só campanhas de localidade"]);
+  }
   document.querySelector("#daily-summary").innerHTML = values.map(renderMetricCard).join("") +
-    (financeAvailable ? renderRoasPair(roas, roasIncludingMediaTax(roas, financeSpend), financeSpend) : "") +
-    `<p class="panel-caption">${grouped ? "Resumo dos filtros de público e busca." : "Totais gerais do período."} As contagens de agendamentos e atendimentos são somas diárias.${!grouped && financeAvailable ? " O faturamento geral inclui vendas sem campanha identificada." : ""}</p>`;
+    (financeAvailable ? renderRoasPair(roas, roasIncludingMediaTax(roas, financeSpend), financeSpend, localScoped) : "") +
+    `<p class="panel-caption">${grouped ? "Resumo dos filtros de público e busca." : "Totais gerais do período."} As contagens de agendamentos e atendimentos são somas diárias.${!grouped && financeAvailable ? " O faturamento geral inclui todas as fontes. O ROAS considera apenas campanhas de localidade." : ""}</p>`;
 
 }
 function renderDailyDetail() {
