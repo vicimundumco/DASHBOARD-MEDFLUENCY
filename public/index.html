@@ -68,17 +68,17 @@
           <label class="status-filter"><input id="active-only" type="checkbox" /> Só localidades ativas</label>
           <p id="row-count" class="muted" aria-live="polite"></p>
         </div>
-        <details class="rules-panel multi-sort" id="funnel-multi-sort">
-          <summary>Ordenar por duas colunas</summary>
+        <div class="rules-panel multi-sort" id="funnel-multi-sort" aria-label="Ordenação por duas colunas">
+          <p class="multi-sort-heading">Ordenar tabela</p>
           <form class="multi-sort-form">
             <div class="multi-sort-row"><label>1ª coluna <select name="primary"></select></label>
             <label>Ordem da 1ª coluna <select name="primaryDirection"><option value="asc">Menor para o maior</option><option value="desc">Maior para o menor</option></select></label></div>
             <div class="multi-sort-row"><label>2ª coluna <select name="secondary"></select></label>
             <label>Ordem da 2ª coluna <select name="secondaryDirection"><option value="asc">Menor para o maior</option><option value="desc">Maior para o menor</option></select></label></div>
-            <div class="multi-sort-controls"><button class="primary-button" type="submit">Aplicar ordem</button><button class="secondary-button" type="reset">Limpar ordem</button><span role="status"></span></div>
+            <div class="multi-sort-controls"><button class="primary-button" type="submit">Aplicar</button><button class="secondary-button" type="reset">Limpar</button><span role="status"></span></div>
             <p class="panel-caption">A 2ª coluna desempata valores iguais na 1ª.</p>
           </form>
-        </details>
+        </div>
         <details class="rules-panel">
           <summary>Faixas de CPL por público</summary>
           <div class="rules-body">
@@ -95,7 +95,81 @@
       </section>
       </div>
       <div class="dashboard-view" id="view-daily" hidden>
-      <section class="panel daily-panel" aria-labelledby="daily-title">
+      <section class="panel daily-detail-panel" aria-labelledby="daily-detail-title">
+        <div class="panel-header">
+          <div>
+            <p class="eyebrow">DIA A DIA</p>
+            <h2 id="daily-detail-title">Resumo do período</h2>
+            <p id="daily-detail-period" class="muted">Selecione o período que quer analisar.</p>
+          </div>
+          <div class="controls">
+            <div class="period-presets" role="group" aria-label="Atalhos de período">
+                    <button type="button" data-daily-range="1">Último dia</button>
+                    <button type="button" data-daily-range="2">Dia anterior</button>
+                    <button type="button" data-daily-range="3">3 dias</button>
+                    <button type="button" data-daily-range="7">7 dias</button>
+                    <button type="button" data-daily-range="14">14 dias</button>
+                    
+                  </div>
+            <div class="period-control">
+              <span>Selecionar datas</span>
+              <details id="daily-period-menu" class="period-menu">
+                <summary id="daily-period-summary">Personalizar</summary>
+                <div class="period-options">
+                  <div class="period-custom">
+                    <label>De <input id="daily-start" type="date" /></label>
+                    <label>Até <input id="daily-end" type="date" /></label>
+                    <button id="daily-range-apply" type="button">Aplicar</button>
+                  </div>
+                </div>
+              </details>
+            </div>
+            <label>Público
+              <select id="daily-family">
+                <option value="">Todos</option>
+                <option value="MEDICOS">Médicos</option>
+                <option value="SAUDE">Saúde</option>
+              </select>
+            </label>
+            
+
+          </div>
+        </div>
+        <div class="daily-summary" id="daily-summary" aria-live="polite"></div>
+        <div class="daily-table-tools"><div><h3>Localidades e campanhas</h3><p class="panel-caption">Veja os indicadores essenciais ou abra Mais métricas.</p></div>
+          <div class="controls">
+            <label>Buscar <input id="daily-search" type="search" placeholder="Campanha ou localidade" /></label>
+            <label id="daily-color-order" hidden>Ordenar por faixa <select id="daily-color-sort"></select></label>
+            <button id="daily-color-direction" class="secondary-button" type="button" hidden>Crítico primeiro</button>
+            <button id="daily-more-metrics" class="secondary-button" type="button" aria-pressed="false">Mais métricas</button>
+          </div>
+        </div>
+        <p class="daily-detail-note"><span id="daily-detail-note-text">Métricas de Meta Ads por localidade que teve entrega no dia.</span></p>
+        <div class="rules-panel multi-sort" id="daily-multi-sort" aria-label="Ordenação por duas colunas">
+          <p class="multi-sort-heading">Ordenar tabela</p>
+          <form class="multi-sort-form">
+            <div class="multi-sort-row"><label>1ª coluna <select name="primary"></select></label>
+            <label>Ordem da 1ª coluna <select name="primaryDirection"><option value="asc">Menor para o maior</option><option value="desc">Maior para o menor</option></select></label></div>
+            <div class="multi-sort-row"><label>2ª coluna <select name="secondary"></select></label>
+            <label>Ordem da 2ª coluna <select name="secondaryDirection"><option value="asc">Menor para o maior</option><option value="desc">Maior para o menor</option></select></label></div>
+            <div class="multi-sort-controls"><button class="primary-button" type="submit">Aplicar</button><button class="secondary-button" type="reset">Limpar</button><span role="status"></span></div>
+            <p class="panel-caption">A 2ª coluna desempata valores iguais na 1ª.</p>
+          </form>
+        </div>
+        <details class="rules-panel">
+          <summary>Faixas de CPL por público</summary>
+          <div class="rules-body">
+            <ul id="daily-rules-legend" class="rules-legend" aria-label="Faixas oficiais do CPL no dia a dia"></ul>
+          </div>
+        </details>
+        <div class="table-wrap funnel-scroll daily-compact-scroll" tabindex="0" role="region" aria-label="Tabela de localidades no período">
+          <table>
+            <thead><tr><th>Campanha / localidade</th><th>Status no dia</th><th>Investimento</th><th>Leads</th><th>% dos leads</th><th>CPL</th><th>Cliques link</th><th>CPC link</th><th>CTR link</th><th>CPM</th><th>Lead/clique</th><th>Agend.</th><th>Atend.</th><th>Atend./leads</th><th>Vendas</th><th>Faturamento</th><th>ROAS</th></tr></thead>
+            <tbody id="daily-detail-rows"></tbody>
+          </table>
+        </div>
+      </section>
+      <details class="panel daily-panel daily-chart-collapse"><summary>Ver gráfico e tabela por dia</summary>
         <div class="panel-header">
           <div>
             <p class="eyebrow">DIA A DIA</p>
@@ -126,73 +200,7 @@
             </table>
           </div>
         </details>
-      </section>
-      <section class="panel daily-detail-panel" aria-labelledby="daily-detail-title">
-        <div class="panel-header">
-          <div>
-            <p class="eyebrow">DETALHE DO DIA</p>
-            <h2 id="daily-detail-title">Localidades e campanhas</h2>
-            <p id="daily-detail-period" class="muted">Selecione um dia no gráfico acima.</p>
-          </div>
-          <div class="controls">
-            <div class="period-control">
-              <span>Período</span>
-              <details id="daily-period-menu" class="period-menu">
-                <summary id="daily-period-summary">Personalizado</summary>
-                <div class="period-options">
-                  <div class="period-presets" role="group" aria-label="Atalhos de período">
-                    <button type="button" data-daily-range="1">Hoje</button>
-                    <button type="button" data-daily-range="2">Ontem</button>
-                    <button type="button" data-daily-range="3">3 dias</button>
-                    <button type="button" data-daily-range="7">7 dias</button>
-                    <button type="button" data-daily-range="14">14 dias</button>
-                    <button type="button" data-daily-range="custom">Personalizado</button>
-                  </div>
-                  <div class="period-custom">
-                    <label>De <input id="daily-start" type="date" /></label>
-                    <label>Até <input id="daily-end" type="date" /></label>
-                    <button id="daily-range-apply" type="button">Aplicar</button>
-                  </div>
-                </div>
-              </details>
-            </div>
-            <label>Público
-              <select id="daily-family">
-                <option value="">Todos</option>
-                <option value="MEDICOS">Médicos</option>
-                <option value="SAUDE">Saúde</option>
-              </select>
-            </label>
-            <label>Buscar <input id="daily-search" type="search" placeholder="Campanha ou localidade" /></label>
-            <label id="daily-color-order" hidden>Ordenar por faixa <select id="daily-color-sort"></select></label>
-            <button id="daily-color-direction" class="secondary-button" type="button" hidden>Crítico primeiro</button>
-          </div>
-        </div>
-        <p class="daily-detail-note"><span id="daily-detail-note-text">Métricas de Meta Ads por localidade que teve entrega no dia.</span> <span>As regras de cada público valem para o período selecionado. O gráfico geral, que reúne os públicos, não recebe essas cores.</span></p>
-        <details class="rules-panel multi-sort" id="daily-multi-sort">
-          <summary>Ordenar por duas colunas</summary>
-          <form class="multi-sort-form">
-            <div class="multi-sort-row"><label>1ª coluna <select name="primary"></select></label>
-            <label>Ordem da 1ª coluna <select name="primaryDirection"><option value="asc">Menor para o maior</option><option value="desc">Maior para o menor</option></select></label></div>
-            <div class="multi-sort-row"><label>2ª coluna <select name="secondary"></select></label>
-            <label>Ordem da 2ª coluna <select name="secondaryDirection"><option value="asc">Menor para o maior</option><option value="desc">Maior para o menor</option></select></label></div>
-            <div class="multi-sort-controls"><button class="primary-button" type="submit">Aplicar ordem</button><button class="secondary-button" type="reset">Limpar ordem</button><span role="status"></span></div>
-            <p class="panel-caption">A 2ª coluna desempata valores iguais na 1ª.</p>
-          </form>
-        </details>
-        <details class="rules-panel">
-          <summary>Faixas de CPL por público</summary>
-          <div class="rules-body">
-            <ul id="daily-rules-legend" class="rules-legend" aria-label="Faixas oficiais do CPL no dia a dia"></ul>
-          </div>
-        </details>
-        <div class="table-wrap" tabindex="0" role="region" aria-label="Tabela de localidades no período">
-          <table>
-            <thead><tr><th>Campanha / localidade</th><th>Status no dia</th><th>Investimento</th><th>Leads</th><th>% dos leads</th><th>CPL</th><th>Cliques link</th><th>CPC link</th><th>CTR link</th><th>CPM</th><th>Lead/clique</th><th>Agend.</th><th>Atend.</th><th>Atend./leads</th><th>Vendas</th><th>Faturamento</th><th>ROAS</th></tr></thead>
-            <tbody id="daily-detail-rows"></tbody>
-          </table>
-        </div>
-      </section>
+      </details>
       </div>
       <div class="dashboard-visuals dashboard-view" id="view-trends" hidden>
         <section class="panel trend" aria-labelledby="trend-title">
