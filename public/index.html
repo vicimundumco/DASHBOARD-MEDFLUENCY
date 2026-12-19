@@ -136,12 +136,15 @@
           </div>
         </div>
         <div class="daily-summary" id="daily-summary" aria-live="polite"></div>
-        <div class="daily-table-tools"><div><h3>Localidades e campanhas</h3><p class="panel-caption">Veja os indicadores essenciais ou abra Mais métricas.</p></div>
+        <div class="daily-table-tools"><div><h3>Localidades e campanhas</h3><p class="panel-caption">A resumida mostra os resultados principais por campanha.</p></div>
           <div class="controls">
             <label>Buscar <input id="daily-search" type="search" placeholder="Campanha ou localidade" /></label>
             <label id="daily-color-order" hidden>Ordenar por faixa <select id="daily-color-sort"></select></label>
             <button id="daily-color-direction" class="secondary-button" type="button" hidden>Crítico primeiro</button>
-            <button id="daily-more-metrics" class="secondary-button" type="button" aria-pressed="false">Mais métricas</button>
+            <div class="daily-view-options" role="group" aria-label="Detalhe da tabela">
+              <button class="secondary-button" data-daily-columns="compact" type="button" aria-pressed="true">Resumida</button>
+              <button class="secondary-button" data-daily-columns="full" type="button" aria-pressed="false">Completa</button>
+            </div>
           </div>
         </div>
         <p class="daily-detail-note"><span id="daily-detail-note-text">Métricas de Meta Ads por localidade que teve entrega no dia.</span></p>
@@ -164,7 +167,7 @@
         </details>
         <div class="table-wrap funnel-scroll daily-compact-scroll" tabindex="0" role="region" aria-label="Tabela de localidades no período">
           <table>
-            <thead><tr><th>Campanha / localidade</th><th>Status no dia</th><th>Investimento</th><th>Leads</th><th>% dos leads</th><th>CPL</th><th>Cliques link</th><th>CPC link</th><th>CTR link</th><th>CPM</th><th>Lead/clique</th><th>Agend.</th><th>Atend.</th><th>Atend./leads</th><th>Vendas</th><th>Faturamento</th><th>ROAS</th></tr></thead>
+            <thead><tr><th>Campanha / localidade</th><th>Status no dia</th><th>Investimento</th><th>Leads</th><th>% dos leads</th><th>CPL</th><th>Cliques link</th><th>CPC link</th><th>CTR link</th><th>CPM</th><th>Lead/clique</th><th>Agend.</th><th>Atend.</th><th>Atend./leads</th><th>Vendas</th><th>Faturamento</th><th>ROAS</th><th>ROAS com imposto</th></tr></thead>
             <tbody id="daily-detail-rows"></tbody>
           </table>
         </div>
