@@ -330,8 +330,7 @@ async function metaDaily(month, range = "month") {
   };
 }
 
-async function salesRows(month) {
-  const sheetId = process.env.SALES_SHEET_ID;
+async function salesRows(month, sheetId = process.env.SALES_SHEET_ID) {
   if (!sheetId) throw new Error("SALES_SHEET_ID não configurada na Vercel.");
   // Fetch only reporting date, campaign, and net value; never fetch name, phone or profession.
   const query = new URLSearchParams({majorDimension: "ROWS", valueRenderOption: "FORMATTED_VALUE"});
@@ -602,6 +601,45 @@ async function publicAppointmentDashboard(month, range) {
   };
 }
 
+function mergePublicSales(dashboard, sales) {
+  if (!sales.length) return {...dashboard, salesStatus: "no-data"};
+  const byKey = new Map();
+  let totalCents = 0;
+  for (const sale of sales) {
+    const cents = Math.round(sale.value * 100);
+    totalCents += cents;
+    byKey.set(sale.key, (byKey.get(sale.key) || 0) + cents);
+  }
+  let attributedCents = 0;
+  // Only project finance values onto groups already present in the public dashboard.
+  // Unmatched amounts are included in total revenue, never disclosed as individual rows.
+  const rows = dashboard.rows.map(row => {
+    const cents = byKey.get(row.key) || 0;
+    const matched = Number.isFinite(row.spend) && row.spend > 0;
+    if (matched) attributedCents += cents;
+    const revenue = cents / 100;
+    return {...row, revenue, roasRevenue: matched ? revenue : 0, roas: matched ? revenue / row.spend : null};
+  });
+  const attributed = attributedCents / 100;
+  const spend = dashboard.totals.spend;
+  return {
+    ...dashboard, salesStatus: "live", rows,
+    totals: {...dashboard.totals, revenue: totalCents / 100, roasRevenue: attributed, roas: spend > 0 ? attributed / spend : null},
+    sources: {...dashboard.sources, salesSheet: "Faturamento consolidado"}
+  };
+}
+
+async function publicDashboardWithSales(month, range) {
+  if (process.env.DASHBOARD_SALES_PUBLIC !== "1" || !process.env.PUBLIC_SALES_SHEET_ID)
+    return publicAppointmentDashboard(month, range);
+  const {since, until} = rangeBounds(month, range);
+  const [dashboard, sales] = await Promise.all([
+    publicAppointmentDashboard(month, range),
+    salesRows(month, process.env.PUBLIC_SALES_SHEET_ID).then(rows => rows.filter(row => row.date >= since && row.date <= until)).catch(() => null)
+  ]);
+  return sales === null ? {...dashboard, salesStatus: "unavailable"} : mergePublicSales(dashboard, sales);
+}
+
 export default async function handler(request, response) {
   if (request.method !== "GET") return response.status(405).json({ error: "Método não permitido." });
   const month = String(request.query.month || new Date().toISOString().slice(0, 7));
@@ -609,7 +647,7 @@ export default async function handler(request, response) {
   try {
     if (process.env.VERCEL_ENV === "production") {
       response.setHeader("Cache-Control", "no-store");
-      return response.status(200).json(await publicAppointmentDashboard(month, range));
+      return response.status(200).json(await publicDashboardWithSales(month, range));
     }
     const snapshot = snapshotDashboard(month);
     if (snapshot) return response.status(200).json(snapshot);
