@@ -605,7 +605,10 @@ function publicSalesByDay(dashboard, sales) {
   const daily = new Map(dashboard.daily.map(row => [row.date, {...row, revenue:0}]));
   const salesByDate = new Map();
   const spendKeysByDate = new Map();
-  const visibleKeys = new Set(dashboard.rows.map(row => row.key));
+  const campaignByKey = new Map(dashboard.rows.map(row => [row.key,row]));
+  const visibleKeys = new Set(campaignByKey.keys());
+  const details = new Map(dashboard.dailyDetails.map(row => [`${row.date}|${row.key}`, {...row, revenue:0}]));
+  const detailCents = new Map();
   for (const row of dashboard.dailyDetails) {
     if (!(row.spend > 0) || !visibleKeys.has(row.key)) continue;
     if (!spendKeysByDate.has(row.date)) spendKeysByDate.set(row.date, new Set());
@@ -618,13 +621,23 @@ function publicSalesByDay(dashboard, sales) {
     });
     if (!salesByDate.has(sale.date)) salesByDate.set(sale.date, []);
     salesByDate.get(sale.date).push(sale);
+    const campaign = campaignByKey.get(sale.key);
+    if (!campaign) continue;
+    const id = `${sale.date}|${sale.key}`;
+    if (!details.has(id)) details.set(id, {
+      date:sale.date, key:campaign.key, family:campaign.family, location:campaign.location,
+      campaignNames:campaign.campaignNames, accounts:campaign.accounts,
+      spend:0, leads:0, impressions:0, linkClicks:0, reach:0, appointments:null, attendances:null,
+      sales:null, revenue:0, roas:null
+    });
+    detailCents.set(id, (detailCents.get(id) || 0) + Math.round(sale.value * 100));
   }
   const days = [...daily.values()].sort((a,b) => a.date.localeCompare(b.date));
   const financeRanges = {};
   for (const day of days) {
     day.revenue = (salesByDate.get(day.date) || []).reduce((sum,sale) => sum + Math.round(sale.value * 100),0) / 100;
   }
-  // Monthly views have at most 31 dates. Return only overall period figures, not sales by campaign and day.
+  // Monthly views have at most 31 dates. Calculate attributed totals for each date range.
   for (let start = 0; start < days.length; start++) {
     const spent = new Set(), booked = new Map();
     let attributed = 0;
@@ -643,7 +656,11 @@ function publicSalesByDay(dashboard, sales) {
     }
     financeRanges[days[start].date] = range;
   }
-  return {daily:days, financeRanges};
+  for (const [id, cents] of detailCents) details.get(id).revenue = cents / 100;
+  const dailyDetails = [...details.values()].map(row => ({
+    ...row, sales:null, roas:row.spend > 0 ? row.revenue / row.spend : null
+  }));
+  return {daily:days, dailyDetails, financeRanges};
 }
 
 function mergePublicSales(dashboard, sales) {
